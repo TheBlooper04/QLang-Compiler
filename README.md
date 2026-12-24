@@ -13,7 +13,7 @@ An imperative, strongly typed programming language and its compiler, <code>qlang
 
 <a id="english"></a>
 
-> **Q-Lang is a work in progress.** The language specification is still being written, and the sections on the compiler's architecture and usage are not yet complete. Items marked with 🚧 are intentionally left open and will be defined in future revisions.
+> **Q-Lang is a work in progress.** The lexical analyzer is implemented; the remaining compiler phases and some parts of the specification are still pending. Items marked with 🚧 are intentionally left open and will be defined in future revisions.
 
 ## Contents
 
@@ -24,6 +24,8 @@ An imperative, strongly typed programming language and its compiler, <code>qlang
    - [3.2. Naming Style](#32-naming-style)
    - [3.3. Keywords](#33-keywords)
    - [3.4. Statements and Blocks](#34-statements-and-blocks)
+   - [3.5. Comments and Whitespace](#35-comments-and-whitespace)
+   - [3.6. Lexical Errors](#36-lexical-errors)
 4. [Type System](#4-type-system)
    - [4.1. Basic Types](#41-basic-types)
    - [4.2. Strings](#42-strings)
@@ -75,7 +77,7 @@ An imperative, strongly typed programming language and its compiler, <code>qlang
 
 > 🚧 **Section in development.** The project objectives, a detailed description of each compiler phase, and the build and run instructions will be added here soon.
 
-### Planned compilation pipeline
+### Compilation pipeline
 
 The compiler is organized in the classic sequence of phases. Each phase consumes the output of the previous one and reports its own class of errors.
 
@@ -88,12 +90,12 @@ flowchart LR
     E --> F["Target<br/>code"]
 ```
 
-| Phase | Responsibility | Typical errors reported |
-| :--- | :--- | :--- |
-| **Lexical analysis** | Splits the source text into tokens (identifiers, keywords, literals, operators). | Invalid identifiers, unknown symbols |
-| **Syntactic analysis** | Checks that the token sequence follows the grammar of the language. | Missing `;`, unclosed blocks |
-| **Semantic analysis** | Checks meaning: declared names, type compatibility, constant and return rules. | Type mismatch, assignment to a `constant` |
-| **Code generation** | Produces the target code for the validated program. | — |
+| Phase | Responsibility | Typical errors reported | Status |
+| :--- | :--- | :--- | :---: |
+| **Lexical analysis** | Splits the source text into tokens (identifiers, keywords, literals, operators). | Malformed numbers, unclosed literals, unknown symbols | Implemented |
+| **Syntactic analysis** | Checks that the token sequence follows the grammar of the language. | Missing `;`, unclosed blocks | 🚧 Pending |
+| **Semantic analysis** | Checks meaning: declared names, type compatibility, constant and return rules. | Type mismatch, assignment to a `constant` | 🚧 Pending |
+| **Code generation** | Produces the target code for the validated program. | — | 🚧 Pending |
 
 ---
 
@@ -143,18 +145,20 @@ Identifiers name variables, constants, labels and subprograms. They follow these
 | Rule | Description |
 | :--- | :--- |
 | **Starting character** | Must be a letter (`a-z`, `A-Z`) or an underscore (`_`). |
-| **Restrictions** | Cannot start with a digit and cannot contain special characters (`?`, `*`, …) or spaces. |
+| **Remaining characters** | Any number of letters, digits (`0-9`) or underscores. |
+| **Restrictions** | Cannot start with a digit, contain spaces or special characters (`?`, `*`, …), or match a [keyword](#33-keywords). |
+| **Case** | Uppercase and lowercase letters are different: `total` and `Total` are two distinct identifiers. |
 
-Any lexically malformed identifier is reported as a **lexical error**.
+**Valid identifiers:** `my_variable` · `_my_variable` · `_` · `______variable_with_underscores_` · `MyBeautifulVariable` · `iLoveProgrammingLanguages`
 
-| Valid identifiers | Invalid identifiers | Reason |
+The following names are not valid. Only the first one is a **lexical error**: in the others, each piece is a valid token on its own, so it is the **syntactic analysis** that rejects them when they appear where a single name is expected.
+
+| Invalid name | Reason | How the scanner reads it |
 | :--- | :--- | :--- |
-| `my_variable` | `7MyNewVariable` | Starts with a digit |
-| `_my_variable` | `IsThisAValidVariable?` | Contains `?` |
-| `_` | `_?MyVariableIsCorrect` | Contains `?` |
-| `______variable_with_underscores_` | `Do*I*Even*Know*How*To*Write*A*Correct*Variable?` | Contains `*` and `?` |
-| `MyBeautifulVariable` | `I think this is correct` | Contains spaces |
-| `iLoveProgrammingLanguages` | `WowLookAtThis***Var***` | Contains `*` |
+| `7MyNewVariable` | Starts with a digit | Lexical error |
+| `IsThisAValidVariable?` | Contains `?` | An identifier and the symbol `?` |
+| `Do*I*Even*Know` | Contains `*` | Four identifiers separated by `*` |
+| `I think this is correct` | Contains spaces | Five identifiers |
 
 ### 3.2. Naming Style
 
@@ -170,7 +174,7 @@ snake_case_convention
 
 ### 3.3. Keywords
 
-These words have a special meaning in the current specification:
+These words are reserved and cannot be used as identifiers. They are case-sensitive: `True` is a keyword, whereas `true` is an ordinary identifier.
 
 | Group | Keywords |
 | :--- | :--- |
@@ -182,17 +186,14 @@ These words have a special meaning in the current specification:
 | **Literal values** | `True` · `False` · `null` |
 | **Types** | `character` · `integer` · `long` · `float` · `double` · `boolean` · `string` · `tuple` · `table` · `pointer` |
 
-The function named `main` is also special: it is the program's [entry point](#83-entry-point).
+The name `main` is not a keyword, but it is also special: it identifies the function that acts as the program's [entry point](#83-entry-point).
 
-> The definitive list of reserved words will be fixed once the language specification is complete.
-
-<!-- TODO(spec): confirm the final reserved-word list and whether identifiers are case-sensitive. -->
-<!-- TODO(spec): comment syntax is not defined yet. The code samples in this document use `//` only for illustration, but `//` is also the integer-division operator. Decide on a different comment marker before implementing the lexer, avoiding `#`, `%` and `$`, which are numeric-literal prefixes. -->
+> This is the list recognized by the current scanner. It may grow as the pending parts of the language are defined.
 
 ### 3.4. Statements and Blocks
 
 - Every **statement** ends with a semicolon (`;`).
-- Every **block** is closed with an `end` keyword followed by the construct it closes, also terminated by `;`.
+- Every **block** is closed with the `end` keyword followed by the construct it closes, also terminated by `;`.
 
 | Construct | Opening | Closing |
 | :--- | :--- | :--- |
@@ -200,6 +201,34 @@ The function named `main` is also special: it is the program's [entry point](#83
 | While / for loop | `while E loop` · `for … loop` | `end loop;` |
 | Function | `define function … : return_type` | `end function;` |
 | Procedure | `define procedure …:` | `end procedure;` |
+
+### 3.5. Comments and Whitespace
+
+A comment starts with **`>>`** and extends to the end of the line. It can take up a whole line or follow a statement. There are no block comments.
+
+```text
+>> A comment on its own line
+total : integer = 20 // 4;     >> a comment after a statement
+```
+
+- **Not to be confused with `//`**, which is the [integer-division operator](#61-basic-operators).
+- **Inside a string or character literal**, `>>` has no special meaning: `">> text"` is an ordinary string.
+- **Whitespace** (spaces, tabs and line breaks) only separates tokens. The compiler ignores it, so indentation is free and serves readability alone.
+
+### 3.6. Lexical Errors
+
+The scanner reports each malformed element with its line number and **continues the analysis**, so a single run shows every lexical error in the file.
+
+| Error | Examples |
+| :--- | :--- |
+| Decimal number with leading zeros | `007` |
+| Identifier that starts with a digit | `7abc` |
+| Digits that do not belong to the number's base | `%102` · `#789` · `$ff` |
+| Malformed real number | `007.5` · `1.5E` |
+| Invalid character literal | `''` · `'ab'` · `'\q'` |
+| Invalid escape sequence in a string | `"\q"` |
+| Character or string literal not closed on its line | `'a` · `"text` |
+| Unknown symbol | `&` · `!` |
 
 ---
 
@@ -224,10 +253,10 @@ Q-Lang is **strongly typed**: every variable must be given a type when it is dec
 
 ```text
 flag_a : boolean = True;
-flag_b : boolean = 0;       // False
-flag_c : boolean = 1;       // True
-flag_d : boolean = 25;      // True: any non-zero integer literal
-flag_e : boolean = $0;      // False: a hexadecimal literal that equals zero
+flag_b : boolean = 0;       >> False
+flag_c : boolean = 1;       >> True
+flag_d : boolean = 25;      >> True: any non-zero integer literal
+flag_e : boolean = $0;      >> False: a hexadecimal literal that equals zero
 ```
 
 **Integer literals.** Integer values can be written in four bases. Decimal numbers carry no prefix; the other bases use a one-character prefix followed by the digits of that base:
@@ -240,21 +269,40 @@ flag_e : boolean = $0;      // False: a hexadecimal literal that equals zero
 | Hexadecimal | `$` | `0`–`9`, `A`–`F` | `$FF` | 255 |
 
 ```text
-mask : integer = %1010;        // 10
-perms : integer = #755;        // 493
-color : integer = $FF8800;     // 16746496
+mask : integer = %1010;        >> 10
+perms : integer = #755;        >> 493
+color : integer = $FF8800;     >> 16746496
 ```
 
-**Character and real literals.** A character is written between single quotes (`'A'`), and a real number with a decimal point (`3.14`).
+- Decimal numbers **cannot have leading zeros**: `7` is valid and `007` is not. The other bases do allow them (`%0011`, `$0F`).
+- Hexadecimal digits are written in **uppercase**: `$FF` is valid and `$ff` is not.
+- The sign is not part of the literal: `-5` is the [unary minus](#61-basic-operators) applied to `5`.
 
-<!-- TODO(spec): confirm whether hexadecimal digits are case-insensitive, and define the escape sequences of character and string literals. -->
+**Real literals.** A real number needs a decimal point with **digits on both sides**, and can be followed by an exponent with an optional sign:
+
+| Valid | Invalid | Reason |
+| :--- | :--- | :--- |
+| `3.14` · `0.5` | `.5` · `3.` | Digits missing on one side of the point |
+| `1.5E10` · `2.0e-3` · `1.5E+05` | `1E5` | An exponent also requires the decimal point (`1.0E5`) |
+
+**Character literals.** A character is written between single quotes (`'A'`) and contains exactly one ASCII character or one escape sequence.
+
+**Escape sequences.** Character and string literals share the same ones. Any other combination is a lexical error.
+
+| Sequence | Meaning | Sequence | Meaning |
+| :---: | :--- | :---: | :--- |
+| `\n` | Line feed | `\'` | Single quote |
+| `\t` | Tab | `\"` | Double quote |
+| `\r` | Carriage return | `\\` | Backslash |
+| `\0` | Null character | | |
 
 ### 4.2. Strings
 
-A `string` is a sequence of characters.
+A `string` is a sequence of characters written between double quotes. It must be closed on the same line and accepts the [escape sequences](#41-basic-types) of character literals.
 
 ```text
 greeting : string = "Some text";
+quoted : string = "She said \"hello\"\n";
 ```
 
 - **Default value.** A `string` declared without an initial value is automatically initialized to the empty string `""`.
@@ -302,8 +350,8 @@ variable_name : type table = [value1, value2, value3, ...];
 The elements of a `tuple` or a `table` are accessed with the postfix subscript operator **`[]`**, using **zero-based indexing**: valid positions go from `0` to `length - 1`, which matches the range `range[0 .. length)`.
 
 ```text
-element = container[index];     // read: valid for tuples and tables
-table_var[index] = new_value;   // write: valid only for tables that are not constant
+element = container[index];     >> read: valid for tuples and tables
+table_var[index] = new_value;   >> write: valid only for tables that are not constant
 ```
 
 **Rules**
@@ -327,16 +375,16 @@ Every indexed access is checked for bounds, either at compile time or at runtime
 
 ```text
 coords : integer tuple = (10, 20, 30);
-first : integer = coords[0];            // valid: 10
-coords[1] = 99;                         // semantic error: tuples are immutable
-bad_t : integer = coords[3];            // semantic error: static index 3 out of bounds [0..2]
+first : integer = coords[0];            >> valid: 10
+coords[1] = 99;                         >> semantic error: tuples are immutable
+bad_t : integer = coords[3];            >> semantic error: static index 3 out of bounds [0..2]
 
 scores : integer table = [5, 8, 12];
-scores[1] = 10;                         // valid: scores is now [5, 10, 12]
-scores[0] += scores[2];                 // valid: scores[0] becomes 17
+scores[1] = 10;                         >> valid: scores is now [5, 10, 12]
+scores[0] += scores[2];                 >> valid: scores[0] becomes 17
 
 idx : integer = 4;
-val : integer = scores[idx];            // runtime error: dynamic index 4 out of bounds [0..2]
+val : integer = scores[idx];            >> runtime error: dynamic index 4 out of bounds [0..2]
 ```
 
 ### 4.6. Pointers
@@ -367,17 +415,17 @@ Q-Lang follows a **strict type equivalence** model, inspired by Ada: there are *
 
 ```text
 a : integer = 10;
-b : long = 20;              // valid: the literal 20 adapts to 'long'
-c : long = b + 5;           // valid: the literal 5 adapts to 'long'
+b : long = 20;              >> valid: the literal 20 adapts to 'long'
+c : long = b + 5;           >> valid: the literal 5 adapts to 'long'
 
-d : long = a + b;           // semantic error: 'integer' and 'long' cannot be mixed
-d : long = (a as long) + b; // valid: explicit conversion
+d : long = a + b;           >> semantic error: 'integer' and 'long' cannot be mixed
+d : long = (a as long) + b; >> valid: explicit conversion
 
-if a then                   // semantic error: 'a' is 'integer', not 'boolean'
+if a then                   >> semantic error: 'a' is 'integer', not 'boolean'
     pass;
 end if;
 
-if a != 0 then              // valid: the comparison produces a 'boolean'
+if a != 0 then              >> valid: the comparison produces a 'boolean'
     pass;
 end if;
 ```
@@ -404,20 +452,20 @@ expression as target_type
 
 ```text
 price : double = 19.95;
-whole_units : integer = price as integer;                // 19 (truncated toward zero)
+whole_units : integer = price as integer;                >> 19 (truncated toward zero)
 
 total : integer = 7;
 count : integer = 2;
-average : float = (total as float) / (count as float);   // 3.5
+average : float = (total as float) / (count as float);   >> 3.5
 
 letter : character = 'A';
-ascii_code : integer = letter as integer;                // 65
+ascii_code : integer = letter as integer;                >> 65
 
-is_active : boolean = ascii_code as boolean;             // True
-numeric_flag : integer = is_active as integer;           // 1
+is_active : boolean = ascii_code as boolean;             >> True
+numeric_flag : integer = is_active as integer;           >> 1
 
 raw_ptr : integer pointer = $7FFF00;
-byte_ptr : character pointer = raw_ptr as character pointer;   // reinterpretation
+byte_ptr : character pointer = raw_ptr as character pointer;   >> reinterpretation
 ```
 
 ---
@@ -438,17 +486,17 @@ variable_name : [scope] [constant] type = value;
 ### 5.1. Declaration
 
 ```text
-// Single declaration
+>> Single declaration
 variable_name : [scope] [constant] type;
 
-// Multiple declaration of the same type
+>> Multiple declaration of the same type
 variable1, variable2, variable3 : [scope] [constant] type;
 ```
 
 ```text
 x : integer;
 y : long;
-a, b, c : integer;      // a, b and c are all integers
+a, b, c : integer;      >> a, b and c are all integers
 t, n : long;
 ```
 
@@ -463,8 +511,8 @@ variable_name : [scope] [constant] type = value;
 ```text
 x : integer = 4;
 y : float = 4.5;
-z : boolean = 0;        // evaluates to False
-w : boolean = True;     // explicit boolean value
+z : boolean = 0;        >> evaluates to False
+w : boolean = True;     >> explicit boolean value
 ```
 
 ### 5.3. Assignment
@@ -481,7 +529,7 @@ x = x + 1;
 An assignment is itself an expression that produces the assigned value, and it groups from right to left (see [Section 6.5](#65-precedence-and-associativity)), so assignments can be chained:
 
 ```text
-a = b = c = 0;      // assigns 0 to c, then to b, then to a
+a = b = c = 0;      >> assigns 0 to c, then to b, then to a
 ```
 
 ### 5.4. Constants
@@ -494,7 +542,7 @@ variable_name : [scope] constant type = value;
 
 ```text
 define procedure assign_offset(x : constant integer, y : integer):
-    y = x + 7;          // valid: 'x' is read-only, 'y' is mutable
+    y = x + 7;          >> valid: 'x' is read-only, 'y' is mutable
 end procedure;
 ```
 
@@ -584,10 +632,12 @@ A compound assignment applies an arithmetic operation to a variable and stores t
 | `x //= n` | `x = x // n` |
 | `x mod= n` | `x = x mod n` |
 
+> `mod=` is a single operator, so it is written **without a space** between `mod` and `=`.
+
 ```text
-x += 5;     // same as: x = x + 5;
-x *= 3;     // same as: x = x * 3;
-x //= 2;    // same as: x = x // 2;
+x += 5;     >> same as: x = x + 5;
+x *= 3;     >> same as: x = x * 3;
+x //= 2;    >> same as: x = x // 2;
 ```
 
 ### 6.5. Precedence and Associativity
@@ -644,38 +694,38 @@ Q-Lang has **14 levels**, listed from the highest precedence (evaluated first) t
 
 ## 7. Control Flow
 
-Control-flow constructs decide which statements run and how many times. In every construct, `E` stands for a boolean expression.
+Control-flow constructs decide which statements run and how many times. In every construct, `E` (or `E1`, `E2`, …) stands for a boolean expression.
 
 ### 7.1. Conditionals
 
 A conditional executes a block depending on one or more logical expressions.
 
 ```text
-// Simple conditional
+>> Simple conditional
 if E then
-    // statements
+    >> statements
 end if;
 ```
 
 ```text
-// Conditional with an alternative
+>> Conditional with an alternative
 if E then
-    // statements
+    >> statements
 else
-    // else-statements
+    >> else-statements
 end if;
 ```
 
 ```text
-// Chained conditional
-if E then
-    // statements
-else if E' then
-    // statements
-else if E'' then
-    // statements
+>> Chained conditional
+if E1 then
+    >> statements
+else if E2 then
+    >> statements
+else if E3 then
+    >> statements
 else
-    // else-statements
+    >> else-statements
 end if;
 ```
 
@@ -684,16 +734,16 @@ end if;
 A `while` loop repeats its block **as long as** the condition `E` is true.
 
 ```text
-// Conditional loop
+>> Conditional loop
 while E loop
-    // statements
+    >> statements
 end loop;
 ```
 
 ```text
-// Infinite loop
+>> Infinite loop
 while True loop
-    // statements
+    >> statements
 end loop;
 ```
 
@@ -702,14 +752,14 @@ end loop;
 A `for` loop iterates sequentially over a discrete range of values defined with `range`. Following standard interval notation, the lower bound is always included (`[`), while the closing delimiter decides whether the upper bound is **excluded** (`)`) or **included** (`]`):
 
 ```text
-// Half-open interval [value1, value2): the upper bound is excluded (i < value2)
+>> Half-open interval [value1, value2): the upper bound is excluded (i < value2)
 for variable_name in type range[value1 .. value2) loop
-    // statements
+    >> statements
 end loop;
 
-// Closed interval [value1, value2]: the upper bound is included (i <= value2)
+>> Closed interval [value1, value2]: the upper bound is included (i <= value2)
 for variable_name in type range[value1 .. value2] loop
-    // statements
+    >> statements
 end loop;
 ```
 
@@ -726,27 +776,27 @@ end loop;
 4. **Unit step and empty ranges.** On each iteration the control variable advances by one. If the stop condition already holds at the start (`value1 >= value2` with `[...)`, or `value1 > value2` with `[...]`), the body runs zero times and no error is raised.
 
 ```text
-// From 0 to 9 (10 iterations, ideal for table indices)
+>> From 0 to 9 (10 iterations, ideal for table indices)
 for i in integer range[0 .. 10) loop
-    // 'i' is an integer and read-only
+    >> 'i' is an integer and read-only
 end loop;
 
-// From 1 to 10 (10 iterations, upper bound included)
+>> From 1 to 10 (10 iterations, upper bound included)
 for n in long range[1 .. 10] loop
-    // 'n' is a long
+    >> 'n' is a long
 end loop;
 
-// Characters from 'a' to 'z' (both included)
+>> Characters from 'a' to 'z' (both included)
 for c in character range['a' .. 'z'] loop
-    // 'c' is a character
+    >> 'c' is a character
 end loop;
 
-// Variables as bounds
+>> Variables as bounds
 start_idx : integer = 2;
 end_idx : integer = 8;
 
 for k in integer range[start_idx .. end_idx) loop
-    // iterates from 2 to 7
+    >> iterates from 2 to 7
 end loop;
 ```
 
@@ -765,14 +815,14 @@ while True loop
     if done then
         break;
     end if;
-    // loop body
+    >> loop body
 end loop;
 
 define procedure validate(x : integer):
     if x < 0 then
         return early;
     end if;
-    // remaining logic
+    >> remaining logic
 end procedure;
 ```
 
@@ -782,10 +832,10 @@ end procedure;
 while outer_condition loop
     while inner_condition loop
         if found then
-            break;          // leaves only the inner loop
+            break;          >> leaves only the inner loop
         end if;
     end loop;
-    // execution continues here, still inside the outer loop
+    >> execution continues here, still inside the outer loop
 end loop;
 ```
 
@@ -810,7 +860,7 @@ A `goto` can only be used **inside a subprogram**, never in the code outside sub
 
 ```text
 define label retry_point:
-    // statements
+    >> statements
     if should_retry then
         goto retry_point;
     end if;
@@ -819,18 +869,18 @@ define label retry_point:
 **Separate form**
 
 ```text
-// At the top of the program, outside any subprogram
+>> At the top of the program, outside any subprogram
 define label start_section, error_handler;
 
 define procedure process():
-    // ...
+    >> ...
     if has_error then
         goto error_handler;
     end if;
     return early;
 
 error_handler:
-    // recovery statements
+    >> recovery statements
 end procedure;
 ```
 
@@ -846,12 +896,12 @@ Conversely, `pass;` can only be used **on its own**: if the block contains any o
 
 ```text
 define procedure stub_procedure():
-    pass;                 // valid: the block has no other statement
+    pass;                 >> valid: the block has no other statement
 end procedure;
 
 if E then
     total += 1;
-    pass;                 // error: the block already has a statement
+    pass;                 >> error: the block already has a statement
 end if;
 ```
 
@@ -859,7 +909,7 @@ end if;
 
 ```text
 define function compute_total(x : integer) : integer
-    pass;                 // valid stub: no 'return' needed
+    pass;                 >> valid stub: no 'return' needed
 end function;
 ```
 
@@ -883,7 +933,7 @@ Q-Lang explicitly distinguishes between two kinds of subprograms:
 
 ```text
 define function function_name(param1 : type, param2 : type, ...) : return_type
-    // statements
+    >> statements
     return value;
 end function;
 ```
@@ -900,7 +950,7 @@ end function;
 
 ```text
 define procedure procedure_name(param1 : type, param2 : type, ...):
-    // statements
+    >> statements
 end procedure;
 ```
 
@@ -918,23 +968,23 @@ end procedure;
 Every invocation uses the keyword `call` followed by the subprogram's name. Arguments, when there are any, are passed with `with args(...)`; a subprogram that takes none is called with just its name:
 
 ```text
-call subprogram_name with args(arg1, arg2, ...);   // with arguments
-call subprogram_name;                              // without arguments
+call subprogram_name with args(arg1, arg2, ...);   >> with arguments
+call subprogram_name;                              >> without arguments
 ```
 
 > **Mandatory return rule.** Q-Lang **forbids calling a function without assigning its return value** to a variable. This prevents results from being discarded by mistake: either the returned value is used, or the subprogram should be a `procedure`.
 
 ```text
-// Function call: assigning the result is mandatory
+>> Function call: assigning the result is mandatory
 id : integer = 789333;
 is_true : boolean = call verifying_process with args(id);
 
-// Procedure call
+>> Procedure call
 x : integer = 4;
 y : integer = 3;
 call bump_values with args(x, y);
 
-// Call without arguments
+>> Call without arguments
 call reset_counters;
 ```
 
@@ -944,7 +994,7 @@ Every executable Q-Lang program starts in the function `main`, which returns an 
 
 ```text
 define function main() : integer
-    // statements
+    >> statements
     return 0;
 end function;
 ```
@@ -967,8 +1017,8 @@ Q-Lang uses the modifiers `global` and `inherited` to control where a variable l
 limit : global integer = 10;
 
 define procedure scale():
-    limit : integer = 2;    // hides the global 'limit' inside this procedure
-    limit *= 3;             // modifies the procedure's own 'limit' (now 6)
+    limit : integer = 2;    >> hides the global 'limit' inside this procedure
+    limit *= 3;             >> modifies the procedure's own 'limit' (now 6)
 end procedure;
 ```
 
@@ -979,16 +1029,16 @@ end procedure;
 The `global` modifier is used **outside any function or procedure** and makes the variable visible to the entire program. Both declarations and definitions are allowed.
 
 ```text
-variable_name : global type = value;            // mutable global variable
-variable_name : global constant type = value;   // read-only global constant
+variable_name : global type = value;            >> mutable global variable
+variable_name : global constant type = value;   >> read-only global constant
 ```
 
 - **Initialization restriction.** A global variable, constant or not, **cannot** be initialized with the result of a subprogram call.
 - **Best practice.** Keep mutable global state to a minimum. When a value must be shared by the whole program, define it as a `global constant` with a fixed value. This avoids unexpected behavior and bad practices that depend on global state.
 
 ```text
-max_users : global constant integer = 100;             // valid
-seed : global integer = call make_seed with args(1);   // error: call in a global initializer
+max_users : global constant integer = 100;             >> valid
+seed : global integer = call make_seed with args(1);   >> error: call in a global initializer
 ```
 
 ### 9.2. Inherited Scope
@@ -1017,7 +1067,7 @@ define procedure foo():
 end procedure;
 
 define procedure goo():
-    x = x + 3;          // valid: goo is a direct callee of foo (x is now 7)
+    x = x + 3;          >> valid: goo is a direct callee of foo (x is now 7)
 end procedure;
 ```
 
@@ -1025,12 +1075,12 @@ Reaching deeper levels requires an explicit **pointer**. Here `goo` passes the a
 
 ```text
 define procedure goo():
-    x = x + 3;                  // valid: direct callee of foo (x is now 7)
-    call hoo with args(@x);     // 'hoo' is one level further, so it receives a pointer
+    x = x + 3;                  >> valid: direct callee of foo (x is now 7)
+    call hoo with args(@x);     >> 'hoo' is one level further, so it receives a pointer
 end procedure;
 
 define procedure hoo(p : integer pointer):
-    ~p = ~p * 2;                // valid: modifies foo's 'x' through the pointer (now 14)
+    ~p = ~p * 2;                >> valid: modifies foo's 'x' through the pointer (now 14)
 end procedure;
 ```
 
@@ -1038,7 +1088,7 @@ Without that pointer, `hoo` cannot reach `x`:
 
 ```text
 define procedure hoo():
-    x = x * 2;          // error: 'x' is not visible here, hoo is not a direct callee of foo
+    x = x * 2;          >> error: 'x' is not visible here, hoo is not a direct callee of foo
 end procedure;
 ```
 
@@ -1046,12 +1096,12 @@ A variable declared without the `inherited` modifier is never shared:
 
 ```text
 define procedure foo():
-    x : integer = 4;    // private to foo
+    x : integer = 4;    >> private to foo
     call goo;
 end procedure;
 
 define procedure goo():
-    x = x + 3;          // error: 'x' is not visible here
+    x = x + 3;          >> error: 'x' is not visible here
 end procedure;
 ```
 
@@ -1066,7 +1116,7 @@ define procedure foo():
 end procedure;
 
 define procedure goo():
-    count += 1;         // uses foo's inherited 'count' (now 2), hiding the global one
+    count += 1;         >> uses foo's inherited 'count' (now 2), hiding the global one
 end procedure;
 ```
 
@@ -1095,21 +1145,21 @@ The three parts of the header can be combined freely or used separately, with on
 | `declare global constant` | — | **Invalid:** `constant` requires a type. |
 
 ```text
-// Scope only: each entry states its own type
+>> Scope only: each entry states its own type
 declare global
 (
     max_retries : integer = 3;
     app_name : string = "Q-Lang";
 );
 
-// Scope and common type (inside a subprogram): entries give only name and value
+>> Scope and common type (inside a subprogram): entries give only name and value
 declare inherited integer
 (
     counter = 0;
     limit = 100;
 );
 
-// Scope, constant and type
+>> Scope, constant and type
 declare global constant integer
 (
     offset = 16;
@@ -1159,10 +1209,10 @@ variable_name : [scope] [constant] type [constant] pointer [= value];
 A pointer can be initialized with the address of a variable (`@variable`), with an explicit address written as an integer literal (usually hexadecimal, such as `$7FFF00`), with a heap allocation (`allocate type`, see [Section 10.5](#105-dynamic-memory-management)) or with `null`. A pointer declared without an initial value is `null`.
 
 ```text
-// Declaration (the pointer is null)
+>> Declaration (the pointer is null)
 ptr : [scope] [constant] type [constant] pointer;
 
-// Definition
+>> Definition
 ptr : [scope] [constant] type [constant] pointer = @variable;
 ptr : [scope] [constant] type [constant] pointer = address_literal;
 ptr : [scope] [constant] type [constant] pointer = allocate type;
@@ -1173,19 +1223,19 @@ ptr : [scope] [constant] type [constant] pointer = null;
 x : integer = 42;
 y : integer = 7;
 
-ptr : integer pointer = @x;             // points to the memory address of 'x'
-mmio_ptr : integer pointer = $7FFF00;   // points to an explicit hexadecimal address
+ptr : integer pointer = @x;             >> points to the memory address of 'x'
+mmio_ptr : integer pointer = $7FFF00;   >> points to an explicit hexadecimal address
 
-~ptr = 100;                             // modifies 'x' indirectly (x is now 100)
-total : integer = ~ptr + 8;             // reads the pointed value (total is 108)
+~ptr = 100;                             >> modifies 'x' indirectly (x is now 100)
+total : integer = ~ptr + 8;             >> reads the pointed value (total is 108)
 
 fixed : constant integer pointer = @x;
-~fixed = 1;                             // valid: the pointed value can change
-fixed = @y;                             // error: the address is constant
+~fixed = 1;                             >> valid: the pointed value can change
+fixed = @y;                             >> error: the address is constant
 
 reader : integer constant pointer = @x;
-reader = @y;                            // valid: the pointer can be redirected
-~reader = 1;                            // error: the pointed value is read-only
+reader = @y;                            >> valid: the pointer can be redirected
+~reader = 1;                            >> error: the pointed value is read-only
 ```
 
 ### 10.3. Null Pointer
@@ -1196,15 +1246,15 @@ reader = @y;                            // valid: the pointer can be redirected
 - **Dereferencing.** Dereferencing `null` is a **runtime error**.
 
 ```text
-ptr : integer pointer;                  // no initial value: ptr is null
-other : integer pointer = null;         // explicit null pointer
+ptr : integer pointer;                  >> no initial value: ptr is null
+other : integer pointer = null;         >> explicit null pointer
 
-value : integer = ~ptr;                 // runtime error: dereferencing null
+value : integer = ~ptr;                 >> runtime error: dereferencing null
 
 x : integer = 5;
-ptr = @x;                               // now ptr points to 'x'
-value = ~ptr;                           // valid: value is 5
-ptr = null;                             // points to nothing again
+ptr = @x;                               >> now ptr points to 'x'
+value = ~ptr;                           >> valid: value is 5
+ptr = null;                             >> points to nothing again
 ```
 
 ### 10.4. Pointer Arithmetic
@@ -1243,16 +1293,16 @@ new_address = base_address ± (n × size_of(T))
 
 ```text
 char_ptr : character pointer = $1000;
-char_ptr += 3;                          // address is now $1003 (+3 × 1 byte)
+char_ptr += 3;                          >> address is now $1003 (+3 × 1 byte)
 
 int_ptr : integer pointer = $1000;
-int_ptr += 3;                           // address is now $100C (+3 × 4 = 12 bytes)
+int_ptr += 3;                           >> address is now $100C (+3 × 4 = 12 bytes)
 
 dbl_ptr : double pointer = $1000;
-dbl_ptr++;                              // address is now $1008 (+1 × 8 bytes)
+dbl_ptr++;                              >> address is now $1008 (+1 × 8 bytes)
 
 next_int : integer pointer = int_ptr + 2;
-elem_distance : long = next_int - int_ptr;   // 2 elements (8 bytes apart)
+elem_distance : long = next_int - int_ptr;   >> 2 elements (8 bytes apart)
 ```
 
 ### 10.5. Dynamic Memory Management
@@ -1289,36 +1339,36 @@ Local variables live on the call stack and disappear when their subprogram retur
 > Unlike C or C++, deallocating `null` is an error. Check `if ptr != null then` before deallocating a pointer that may be `null`.
 
 ```text
-// 1. Single element, with automatic nullification
+>> 1. Single element, with automatic nullification
 p : integer pointer = allocate integer;
 ~p = 42;
-result : integer = ~p + 8;              // 50
+result : integer = ~p + 8;              >> 50
 
-deallocate p;                           // frees the block and sets p = null
-// ~p = 10;                             // runtime error: dereferencing null
-// deallocate p;                        // runtime error: deallocating null (double free)
+deallocate p;                           >> frees the block and sets p = null
+>> ~p = 10;                             >> runtime error: dereferencing null
+>> deallocate p;                        >> runtime error: deallocating null (double free)
 
-// 2. Contiguous block + pointer arithmetic
+>> 2. Contiguous block + pointer arithmetic
 n : integer = 4;
 buffer : integer pointer = allocate integer[n];
 
 for i in integer range[0 .. n) loop
-    ~(buffer + i) = (i + 1) * 10;       // stores 10, 20, 30, 40
+    ~(buffer + i) = (i + 1) * 10;       >> stores 10, 20, 30, 40
 end loop;
 
-third : integer = ~(buffer + 2);        // 30
-deallocate buffer;                      // frees the block and sets buffer = null
+third : integer = ~(buffer + 2);        >> 30
+deallocate buffer;                      >> frees the block and sets buffer = null
 
-// 3. Invalid usages
-// bad_type : integer = allocate integer;           // semantic error: the result is an 'integer pointer'
-// bad_size : double pointer = allocate double[0];  // semantic error: static count is not positive
-// fixed : constant integer pointer = allocate integer;
-// deallocate fixed;                                // semantic error: 'fixed' has a constant address
-// deallocate null;                                 // semantic error: 'null' is not a modifiable variable
+>> 3. Invalid usages
+>> bad_type : integer = allocate integer;           >> semantic error: the result is an 'integer pointer'
+>> bad_size : double pointer = allocate double[0];  >> semantic error: static count is not positive
+>> fixed : constant integer pointer = allocate integer;
+>> deallocate fixed;                                >> semantic error: 'fixed' has a constant address
+>> deallocate null;                                 >> semantic error: 'null' is not a modifiable variable
 
 x : integer = 5;
 not_heap : integer pointer = @x;
-// deallocate not_heap;                             // runtime error: the address was not allocated on the heap
+>> deallocate not_heap;                             >> runtime error: the address was not allocated on the heap
 ```
 
 ---
@@ -1349,13 +1399,16 @@ The following parts of the language are part of its design and will be documente
 | Null pointer | `p : integer pointer;` · `p = null;` |
 | Pointer arithmetic | `p + 1` (moves `size_of(T)` bytes) · `p += n` · `p2 - p1` |
 | Dynamic memory | `p : integer pointer = allocate integer;` · `allocate integer[n]` · `deallocate p;` (frees and sets `p = null`) |
+| Comment | `>> text to the end of the line` |
 | Integer literals | `42` · `%1010` (binary) · `#755` (octal) · `$FF` (hexadecimal) |
+| Real literals | `3.14` · `1.5E10` · `2.0e-3` |
+| Character and string literals | `'A'` · `'\n'` · `"text"` · `"a \"quoted\" word"` |
 | Type conversion | `x as float` · `price as integer` |
 | Tuple and indexing | `t : integer tuple = (1, 2, 3);` · `x = t[0];` (read-only) |
 | Table and indexing | `v : integer table = [1, 2, 3];` · `v[0] = 10;` (read and write) |
 | Assignment | `x = x + 1;` · `x += 1;` · `x *= 2;` · `a = b = 0;` |
 | Ternary | `(E) ? a : b` |
-| Conditional | `if E then … else if E' then … else … end if;` |
+| Conditional | `if E1 then … else if E2 then … else … end if;` |
 | While loop | `while E loop … end loop;` |
 | For loop | `for i in integer range[0 .. 10) loop … end loop;` · `range[1 .. 10]` |
 | Early exit | `break;` · `return v;` · `return early;` |
@@ -1373,7 +1426,7 @@ The following parts of the language are part of its design and will be documente
 
 <a id="español"></a>
 
-> **Q-Lang es un trabajo en curso.** La especificación del lenguaje aún se está redactando, y las secciones sobre la arquitectura y el uso del compilador todavía no están completas. Los elementos marcados con 🚧 se dejan abiertos de forma intencionada y se definirán en futuras revisiones.
+> **Q-Lang es un trabajo en curso.** El analizador léxico ya está implementado; las demás fases del compilador y algunas partes de la especificación siguen pendientes. Los elementos marcados con 🚧 se dejan abiertos de forma intencionada y se definirán en futuras revisiones.
 
 ## Contenidos
 
@@ -1384,6 +1437,8 @@ The following parts of the language are part of its design and will be documente
    - [3.2. Estilo de nombrado](#32-estilo-de-nombrado)
    - [3.3. Palabras clave](#33-palabras-clave)
    - [3.4. Sentencias y bloques](#34-sentencias-y-bloques)
+   - [3.5. Comentarios y espacios](#35-comentarios-y-espacios)
+   - [3.6. Errores léxicos](#36-errores-léxicos)
 4. [Sistema de tipos](#4-sistema-de-tipos)
    - [4.1. Tipos básicos](#41-tipos-básicos)
    - [4.2. Cadenas](#42-cadenas)
@@ -1435,7 +1490,7 @@ The following parts of the language are part of its design and will be documente
 
 > 🚧 **Sección en desarrollo.** Próximamente se añadirán aquí los objetivos de la práctica, la descripción detallada de cada fase del compilador y las instrucciones de compilación y ejecución.
 
-### Pipeline de compilación previsto
+### Pipeline de compilación
 
 El compilador se organiza en la secuencia clásica de fases. Cada fase recibe la salida de la anterior y notifica su propio tipo de errores.
 
@@ -1448,12 +1503,12 @@ flowchart LR
     E --> F["Código<br/>objetivo"]
 ```
 
-| Fase | Responsabilidad | Errores típicos que notifica |
-| :--- | :--- | :--- |
-| **Análisis léxico** | Divide el texto fuente en tokens (identificadores, palabras clave, literales, operadores). | Identificadores inválidos, símbolos desconocidos |
-| **Análisis sintáctico** | Comprueba que la secuencia de tokens respeta la gramática del lenguaje. | Falta de `;`, bloques sin cerrar |
-| **Análisis semántico** | Comprueba el significado: nombres declarados, compatibilidad de tipos, reglas de constantes y retorno. | Tipos incompatibles, asignación a una `constant` |
-| **Generación de código** | Produce el código objetivo del programa validado. | — |
+| Fase | Responsabilidad | Errores típicos que notifica | Estado |
+| :--- | :--- | :--- | :---: |
+| **Análisis léxico** | Divide el texto fuente en tokens (identificadores, palabras clave, literales, operadores). | Números mal formados, literales sin cerrar, símbolos desconocidos | Implementado |
+| **Análisis sintáctico** | Comprueba que la secuencia de tokens respeta la gramática del lenguaje. | Falta de `;`, bloques sin cerrar | 🚧 Pendiente |
+| **Análisis semántico** | Comprueba el significado: nombres declarados, compatibilidad de tipos, reglas de constantes y retorno. | Tipos incompatibles, asignación a una `constant` | 🚧 Pendiente |
+| **Generación de código** | Produce el código objetivo del programa validado. | — | 🚧 Pendiente |
 
 ---
 
@@ -1503,18 +1558,20 @@ Los identificadores nombran variables, constantes, etiquetas y subprogramas. Sig
 | Regla | Descripción |
 | :--- | :--- |
 | **Carácter inicial** | Debe ser una letra (`a-z`, `A-Z`) o un guion bajo (`_`). |
-| **Restricciones** | No puede empezar por un dígito ni contener caracteres especiales (`?`, `*`, …) ni espacios. |
+| **Resto de caracteres** | Cualquier número de letras, dígitos (`0-9`) o guiones bajos. |
+| **Restricciones** | No puede empezar por un dígito, contener espacios ni caracteres especiales (`?`, `*`, …), ni coincidir con una [palabra clave](#33-palabras-clave). |
+| **Mayúsculas** | Se distingue entre mayúsculas y minúsculas: `total` y `Total` son dos identificadores distintos. |
 
-Cualquier identificador léxicamente mal formado se notifica como **error léxico**.
+**Identificadores válidos:** `my_variable` · `_my_variable` · `_` · `______variable_with_underscores_` · `MyBeautifulVariable` · `iLoveProgrammingLanguages`
 
-| Identificadores válidos | Identificadores inválidos | Motivo |
+Los siguientes nombres no son válidos. Solo el primero es un **error léxico**: en los demás, cada parte es por sí sola un token válido, así que es el **análisis sintáctico** quien los rechaza cuando aparecen donde se espera un único nombre.
+
+| Nombre inválido | Motivo | Cómo lo lee el analizador léxico |
 | :--- | :--- | :--- |
-| `my_variable` | `7MyNewVariable` | Empieza por un dígito |
-| `_my_variable` | `IsThisAValidVariable?` | Contiene `?` |
-| `_` | `_?MyVariableIsCorrect` | Contiene `?` |
-| `______variable_with_underscores_` | `Do*I*Even*Know*How*To*Write*A*Correct*Variable?` | Contiene `*` y `?` |
-| `MyBeautifulVariable` | `I think this is correct` | Contiene espacios |
-| `iLoveProgrammingLanguages` | `WowLookAtThis***Var***` | Contiene `*` |
+| `7MyNewVariable` | Empieza por un dígito | Error léxico |
+| `IsThisAValidVariable?` | Contiene `?` | Un identificador y el símbolo `?` |
+| `Do*I*Even*Know` | Contiene `*` | Cuatro identificadores separados por `*` |
+| `I think this is correct` | Contiene espacios | Cinco identificadores |
 
 ### 3.2. Estilo de nombrado
 
@@ -1530,7 +1587,7 @@ snake_case_convention
 
 ### 3.3. Palabras clave
 
-Estas palabras tienen un significado especial en la especificación actual:
+Estas palabras están reservadas y no pueden usarse como identificadores. Distinguen entre mayúsculas y minúsculas: `True` es una palabra clave, mientras que `true` es un identificador corriente.
 
 | Grupo | Palabras clave |
 | :--- | :--- |
@@ -1542,9 +1599,9 @@ Estas palabras tienen un significado especial en la especificación actual:
 | **Valores literales** | `True` · `False` · `null` |
 | **Tipos** | `character` · `integer` · `long` · `float` · `double` · `boolean` · `string` · `tuple` · `table` · `pointer` |
 
-La función llamada `main` también es especial: es el [punto de entrada](#83-punto-de-entrada) del programa.
+El nombre `main` no es una palabra clave, pero también es especial: identifica la función que actúa como [punto de entrada](#83-punto-de-entrada) del programa.
 
-> La lista definitiva de palabras reservadas se fijará cuando la especificación del lenguaje esté completa.
+> Esta es la lista que reconoce el analizador léxico actual. Puede ampliarse a medida que se definan las partes pendientes del lenguaje.
 
 ### 3.4. Sentencias y bloques
 
@@ -1557,6 +1614,34 @@ La función llamada `main` también es especial: es el [punto de entrada](#83-pu
 | Bucle while / for | `while E loop` · `for … loop` | `end loop;` |
 | Función | `define function … : tipo_retorno` | `end function;` |
 | Procedimiento | `define procedure …:` | `end procedure;` |
+
+### 3.5. Comentarios y espacios
+
+Un comentario empieza por **`>>`** y llega hasta el final de la línea. Puede ocupar una línea entera o ir detrás de una sentencia. No existen comentarios de bloque.
+
+```text
+>> Un comentario en su propia línea
+total : integer = 20 // 4;     >> un comentario detrás de una sentencia
+```
+
+- **No debe confundirse con `//`**, que es el [operador de división entera](#61-operadores-básicos).
+- **Dentro de un literal de cadena o de carácter**, `>>` no tiene ningún significado especial: `">> texto"` es una cadena corriente.
+- **Los espacios en blanco** (espacios, tabuladores y saltos de línea) solo separan tokens. El compilador los ignora, así que el sangrado es libre y solo sirve para facilitar la lectura.
+
+### 3.6. Errores léxicos
+
+El analizador léxico notifica cada elemento mal formado con su número de línea y **continúa el análisis**, de modo que una sola ejecución muestra todos los errores léxicos del fichero.
+
+| Error | Ejemplos |
+| :--- | :--- |
+| Número decimal con ceros a la izquierda | `007` |
+| Identificador que empieza por un dígito | `7abc` |
+| Dígitos que no pertenecen a la base del número | `%102` · `#789` · `$ff` |
+| Número real mal formado | `007.5` · `1.5E` |
+| Literal de carácter inválido | `''` · `'ab'` · `'\q'` |
+| Secuencia de escape inválida en una cadena | `"\q"` |
+| Literal de carácter o de cadena sin cerrar en su línea | `'a` · `"texto` |
+| Símbolo desconocido | `&` · `!` |
 
 ---
 
@@ -1581,10 +1666,10 @@ Q-Lang es **fuertemente tipado**: toda variable debe recibir un tipo al declarar
 
 ```text
 flag_a : boolean = True;
-flag_b : boolean = 0;       // False
-flag_c : boolean = 1;       // True
-flag_d : boolean = 25;      // True: cualquier literal entero distinto de cero
-flag_e : boolean = $0;      // False: un literal hexadecimal igual a cero
+flag_b : boolean = 0;       >> False
+flag_c : boolean = 1;       >> True
+flag_d : boolean = 25;      >> True: cualquier literal entero distinto de cero
+flag_e : boolean = $0;      >> False: un literal hexadecimal igual a cero
 ```
 
 **Literales enteros.** Los valores enteros pueden escribirse en cuatro bases. Los decimales no llevan prefijo; el resto usa un prefijo de un carácter seguido de los dígitos de esa base:
@@ -1597,19 +1682,40 @@ flag_e : boolean = $0;      // False: un literal hexadecimal igual a cero
 | Hexadecimal | `$` | `0`–`9`, `A`–`F` | `$FF` | 255 |
 
 ```text
-mask : integer = %1010;        // 10
-perms : integer = #755;        // 493
-color : integer = $FF8800;     // 16746496
+mask : integer = %1010;        >> 10
+perms : integer = #755;        >> 493
+color : integer = $FF8800;     >> 16746496
 ```
 
-**Literales de carácter y reales.** Un carácter se escribe entre comillas simples (`'A'`) y un número real con punto decimal (`3.14`).
+- Los números decimales **no admiten ceros a la izquierda**: `7` es válido y `007` no. Las demás bases sí los admiten (`%0011`, `$0F`).
+- Los dígitos hexadecimales se escriben en **mayúscula**: `$FF` es válido y `$ff` no.
+- El signo no forma parte del literal: `-5` es el [menos unario](#61-operadores-básicos) aplicado a `5`.
+
+**Literales reales.** Un número real necesita un punto decimal con **dígitos a ambos lados**, y puede ir seguido de un exponente con signo opcional:
+
+| Válidos | Inválidos | Motivo |
+| :--- | :--- | :--- |
+| `3.14` · `0.5` | `.5` · `3.` | Faltan dígitos a un lado del punto |
+| `1.5E10` · `2.0e-3` · `1.5E+05` | `1E5` | El exponente también exige el punto decimal (`1.0E5`) |
+
+**Literales de carácter.** Un carácter se escribe entre comillas simples (`'A'`) y contiene exactamente un carácter ASCII o una secuencia de escape.
+
+**Secuencias de escape.** Son las mismas en los literales de carácter y de cadena. Cualquier otra combinación es un error léxico.
+
+| Secuencia | Significado | Secuencia | Significado |
+| :---: | :--- | :---: | :--- |
+| `\n` | Salto de línea | `\'` | Comilla simple |
+| `\t` | Tabulador | `\"` | Comilla doble |
+| `\r` | Retorno de carro | `\\` | Barra invertida |
+| `\0` | Carácter nulo | | |
 
 ### 4.2. Cadenas
 
-Una `string` es una secuencia de caracteres.
+Una `string` es una secuencia de caracteres escrita entre comillas dobles. Debe cerrarse en la misma línea y admite las [secuencias de escape](#41-tipos-básicos) de los literales de carácter.
 
 ```text
 greeting : string = "Some text";
+quoted : string = "She said \"hello\"\n";
 ```
 
 - **Valor por defecto.** Una `string` declarada sin valor inicial se inicializa automáticamente con la cadena vacía `""`.
@@ -1655,8 +1761,8 @@ variable_name : type table = [value1, value2, value3, ...];
 Los elementos de una `tuple` o de una `table` se acceden con el operador postfijo de subíndice **`[]`**, usando **indexación en base `0`**: las posiciones válidas van de `0` a `longitud - 1`, en consonancia con el rango `range[0 .. longitud)`.
 
 ```text
-elemento = contenedor[indice];      // lectura: válida para tuplas y tablas
-tabla[indice] = nuevo_valor;        // escritura: válida solo para tablas que no sean constantes
+elemento = contenedor[indice];      >> lectura: válida para tuplas y tablas
+tabla[indice] = nuevo_valor;        >> escritura: válida solo para tablas que no sean constantes
 ```
 
 **Reglas**
@@ -1680,16 +1786,16 @@ Todo acceso indexado se comprueba, en compilación o en ejecución:
 
 ```text
 coords : integer tuple = (10, 20, 30);
-primero : integer = coords[0];          // válido: 10
-coords[1] = 99;                         // error semántico: las tuplas son inmutables
-fuera_t : integer = coords[3];          // error semántico: índice estático 3 fuera de rango [0..2]
+primero : integer = coords[0];          >> válido: 10
+coords[1] = 99;                         >> error semántico: las tuplas son inmutables
+fuera_t : integer = coords[3];          >> error semántico: índice estático 3 fuera de rango [0..2]
 
 notas : integer table = [5, 8, 12];
-notas[1] = 10;                          // válido: notas pasa a ser [5, 10, 12]
-notas[0] += notas[2];                   // válido: notas[0] pasa a valer 17
+notas[1] = 10;                          >> válido: notas pasa a ser [5, 10, 12]
+notas[0] += notas[2];                   >> válido: notas[0] pasa a valer 17
 
 idx : integer = 4;
-val : integer = notas[idx];             // error de ejecución: índice dinámico 4 fuera de rango [0..2]
+val : integer = notas[idx];             >> error de ejecución: índice dinámico 4 fuera de rango [0..2]
 ```
 
 ### 4.6. Punteros
@@ -1720,17 +1826,17 @@ Q-Lang sigue un modelo de **equivalencia estricta de tipos**, inspirado en Ada: 
 
 ```text
 a : integer = 10;
-b : long = 20;              // válido: el literal 20 adopta el tipo 'long'
-c : long = b + 5;           // válido: el literal 5 adopta el tipo 'long'
+b : long = 20;              >> válido: el literal 20 adopta el tipo 'long'
+c : long = b + 5;           >> válido: el literal 5 adopta el tipo 'long'
 
-d : long = a + b;           // error semántico: no se pueden mezclar 'integer' y 'long'
-d : long = (a as long) + b; // válido: conversión explícita
+d : long = a + b;           >> error semántico: no se pueden mezclar 'integer' y 'long'
+d : long = (a as long) + b; >> válido: conversión explícita
 
-if a then                   // error semántico: 'a' es 'integer', no 'boolean'
+if a then                   >> error semántico: 'a' es 'integer', no 'boolean'
     pass;
 end if;
 
-if a != 0 then              // válido: la comparación produce un 'boolean'
+if a != 0 then              >> válido: la comparación produce un 'boolean'
     pass;
 end if;
 ```
@@ -1757,20 +1863,20 @@ expresion as tipo_destino
 
 ```text
 precio : double = 19.95;
-euros : integer = precio as integer;                     // 19 (truncado hacia cero)
+euros : integer = precio as integer;                     >> 19 (truncado hacia cero)
 
 total : integer = 7;
 cantidad : integer = 2;
-media : float = (total as float) / (cantidad as float);  // 3.5
+media : float = (total as float) / (cantidad as float);  >> 3.5
 
 letra : character = 'A';
-codigo : integer = letra as integer;                     // 65
+codigo : integer = letra as integer;                     >> 65
 
-activo : boolean = codigo as boolean;                    // True
-bandera_num : integer = activo as integer;               // 1
+activo : boolean = codigo as boolean;                    >> True
+bandera_num : integer = activo as integer;               >> 1
 
 raw_ptr : integer pointer = $7FFF00;
-byte_ptr : character pointer = raw_ptr as character pointer;   // reinterpretación
+byte_ptr : character pointer = raw_ptr as character pointer;   >> reinterpretación
 ```
 
 ---
@@ -1791,17 +1897,17 @@ variable_name : [scope] [constant] type = value;
 ### 5.1. Declaración
 
 ```text
-// Declaración individual
+>> Declaración individual
 variable_name : [scope] [constant] type;
 
-// Declaración múltiple del mismo tipo
+>> Declaración múltiple del mismo tipo
 variable1, variable2, variable3 : [scope] [constant] type;
 ```
 
 ```text
 x : integer;
 y : long;
-a, b, c : integer;      // a, b y c son todas de tipo integer
+a, b, c : integer;      >> a, b y c son todas de tipo integer
 t, n : long;
 ```
 
@@ -1816,8 +1922,8 @@ variable_name : [scope] [constant] type = value;
 ```text
 x : integer = 4;
 y : float = 4.5;
-z : boolean = 0;        // se evalúa como False
-w : boolean = True;     // valor booleano explícito
+z : boolean = 0;        >> se evalúa como False
+w : boolean = True;     >> valor booleano explícito
 ```
 
 ### 5.3. Asignación
@@ -1834,7 +1940,7 @@ x = x + 1;
 Una asignación es en sí misma una expresión que produce el valor asignado, y se agrupa de derecha a izquierda (véase la [Sección 6.5](#65-precedencia-y-asociatividad)), por lo que pueden encadenarse:
 
 ```text
-a = b = c = 0;      // asigna 0 a c, después a b y después a a
+a = b = c = 0;      >> asigna 0 a c, después a b y después a a
 ```
 
 ### 5.4. Constantes
@@ -1847,7 +1953,7 @@ variable_name : [scope] constant type = value;
 
 ```text
 define procedure assign_offset(x : constant integer, y : integer):
-    y = x + 7;          // válido: 'x' es de solo lectura, 'y' es mutable
+    y = x + 7;          >> válido: 'x' es de solo lectura, 'y' es mutable
 end procedure;
 ```
 
@@ -1937,10 +2043,12 @@ Una asignación compuesta aplica una operación aritmética a una variable y gua
 | `x //= n` | `x = x // n` |
 | `x mod= n` | `x = x mod n` |
 
+> `mod=` es un único operador, así que se escribe **sin espacio** entre `mod` y `=`.
+
 ```text
-x += 5;     // equivale a: x = x + 5;
-x *= 3;     // equivale a: x = x * 3;
-x //= 2;    // equivale a: x = x // 2;
+x += 5;     >> equivale a: x = x + 5;
+x *= 3;     >> equivale a: x = x * 3;
+x //= 2;    >> equivale a: x = x // 2;
 ```
 
 ### 6.5. Precedencia y asociatividad
@@ -1997,38 +2105,38 @@ Q-Lang tiene **14 niveles**, ordenados de mayor precedencia (se evalúa primero)
 
 ## 7. Control de flujo
 
-Las construcciones de control de flujo deciden qué sentencias se ejecutan y cuántas veces. En todas ellas, `E` representa una expresión booleana.
+Las construcciones de control de flujo deciden qué sentencias se ejecutan y cuántas veces. En todas ellas, `E` (o `E1`, `E2`, …) representa una expresión booleana.
 
 ### 7.1. Condicionales
 
 Un condicional ejecuta un bloque en función de una o varias expresiones lógicas.
 
 ```text
-// Condicional simple
+>> Condicional simple
 if E then
-    // sentencias
+    >> sentencias
 end if;
 ```
 
 ```text
-// Condicional con alternativa
+>> Condicional con alternativa
 if E then
-    // sentencias
+    >> sentencias
 else
-    // sentencias del else
+    >> sentencias del else
 end if;
 ```
 
 ```text
-// Condicional encadenado
-if E then
-    // sentencias
-else if E' then
-    // sentencias
-else if E'' then
-    // sentencias
+>> Condicional encadenado
+if E1 then
+    >> sentencias
+else if E2 then
+    >> sentencias
+else if E3 then
+    >> sentencias
 else
-    // sentencias del else
+    >> sentencias del else
 end if;
 ```
 
@@ -2037,16 +2145,16 @@ end if;
 Un bucle `while` repite su bloque **mientras** la condición `E` sea verdadera.
 
 ```text
-// Bucle condicional
+>> Bucle condicional
 while E loop
-    // sentencias
+    >> sentencias
 end loop;
 ```
 
 ```text
-// Bucle infinito
+>> Bucle infinito
 while True loop
-    // sentencias
+    >> sentencias
 end loop;
 ```
 
@@ -2055,14 +2163,14 @@ end loop;
 Un bucle `for` itera de forma secuencial sobre un rango discreto de valores definido con `range`. Siguiendo la notación habitual de intervalos, el límite inferior siempre está incluido (`[`), mientras que el delimitador de cierre decide si el límite superior queda **excluido** (`)`) o **incluido** (`]`):
 
 ```text
-// Intervalo semiabierto [value1, value2): el límite superior se excluye (i < value2)
+>> Intervalo semiabierto [value1, value2): el límite superior se excluye (i < value2)
 for variable_name in type range[value1 .. value2) loop
-    // sentencias
+    >> sentencias
 end loop;
 
-// Intervalo cerrado [value1, value2]: el límite superior se incluye (i <= value2)
+>> Intervalo cerrado [value1, value2]: el límite superior se incluye (i <= value2)
 for variable_name in type range[value1 .. value2] loop
-    // sentencias
+    >> sentencias
 end loop;
 ```
 
@@ -2079,27 +2187,27 @@ end loop;
 4. **Paso unitario y rangos vacíos.** En cada iteración la variable de control avanza en una unidad. Si la condición de parada ya se cumple al inicio (`value1 >= value2` con `[...)`, o `value1 > value2` con `[...]`), el cuerpo no se ejecuta ninguna vez y no se produce ningún error.
 
 ```text
-// De 0 a 9 (10 iteraciones, ideal para índices de tabla)
+>> De 0 a 9 (10 iteraciones, ideal para índices de tabla)
 for i in integer range[0 .. 10) loop
-    // 'i' es un integer de solo lectura
+    >> 'i' es un integer de solo lectura
 end loop;
 
-// De 1 a 10 (10 iteraciones, límite superior incluido)
+>> De 1 a 10 (10 iteraciones, límite superior incluido)
 for n in long range[1 .. 10] loop
-    // 'n' es un long
+    >> 'n' es un long
 end loop;
 
-// Caracteres de 'a' a 'z' (ambos incluidos)
+>> Caracteres de 'a' a 'z' (ambos incluidos)
 for c in character range['a' .. 'z'] loop
-    // 'c' es un character
+    >> 'c' es un character
 end loop;
 
-// Variables como límites
+>> Variables como límites
 start_idx : integer = 2;
 end_idx : integer = 8;
 
 for k in integer range[start_idx .. end_idx) loop
-    // itera de 2 a 7
+    >> itera de 2 a 7
 end loop;
 ```
 
@@ -2118,14 +2226,14 @@ while True loop
     if done then
         break;
     end if;
-    // cuerpo del bucle
+    >> cuerpo del bucle
 end loop;
 
 define procedure validate(x : integer):
     if x < 0 then
         return early;
     end if;
-    // resto de la lógica
+    >> resto de la lógica
 end procedure;
 ```
 
@@ -2135,10 +2243,10 @@ end procedure;
 while outer_condition loop
     while inner_condition loop
         if found then
-            break;          // abandona solo el bucle interior
+            break;          >> abandona solo el bucle interior
         end if;
     end loop;
-    // la ejecución continúa aquí, todavía dentro del bucle exterior
+    >> la ejecución continúa aquí, todavía dentro del bucle exterior
 end loop;
 ```
 
@@ -2163,7 +2271,7 @@ Un `goto` solo puede usarse **dentro de un subprograma**, nunca en el código qu
 
 ```text
 define label retry_point:
-    // sentencias
+    >> sentencias
     if should_retry then
         goto retry_point;
     end if;
@@ -2172,18 +2280,18 @@ define label retry_point:
 **Forma separada**
 
 ```text
-// Al inicio del programa, fuera de cualquier subprograma
+>> Al inicio del programa, fuera de cualquier subprograma
 define label start_section, error_handler;
 
 define procedure process():
-    // ...
+    >> ...
     if has_error then
         goto error_handler;
     end if;
     return early;
 
 error_handler:
-    // sentencias de recuperación
+    >> sentencias de recuperación
 end procedure;
 ```
 
@@ -2197,12 +2305,12 @@ A la inversa, `pass;` solo puede usarse **en solitario**: si el bloque contiene 
 
 ```text
 define procedure stub_procedure():
-    pass;                 // válido: el bloque no tiene otras sentencias
+    pass;                 >> válido: el bloque no tiene otras sentencias
 end procedure;
 
 if E then
     total += 1;
-    pass;                 // error: el bloque ya contiene una sentencia
+    pass;                 >> error: el bloque ya contiene una sentencia
 end if;
 ```
 
@@ -2210,7 +2318,7 @@ end if;
 
 ```text
 define function compute_total(x : integer) : integer
-    pass;                 // esqueleto válido: no hace falta 'return'
+    pass;                 >> esqueleto válido: no hace falta 'return'
 end function;
 ```
 
@@ -2234,7 +2342,7 @@ Q-Lang diferencia explícitamente entre dos tipos de subprogramas:
 
 ```text
 define function function_name(param1 : type, param2 : type, ...) : return_type
-    // sentencias
+    >> sentencias
     return value;
 end function;
 ```
@@ -2251,7 +2359,7 @@ end function;
 
 ```text
 define procedure procedure_name(param1 : type, param2 : type, ...):
-    // sentencias
+    >> sentencias
 end procedure;
 ```
 
@@ -2267,23 +2375,23 @@ end procedure;
 Toda invocación utiliza la palabra clave `call` seguida del nombre del subprograma. Los argumentos, cuando los hay, se pasan con `with args(...)`; un subprograma que no recibe ninguno se llama solo por su nombre:
 
 ```text
-call subprogram_name with args(arg1, arg2, ...);   // con argumentos
-call subprogram_name;                              // sin argumentos
+call subprogram_name with args(arg1, arg2, ...);   >> con argumentos
+call subprogram_name;                              >> sin argumentos
 ```
 
 > **Regla de retorno obligatorio.** Q-Lang **prohíbe invocar una función sin asignar su valor de retorno** a una variable. Esto evita descartar resultados por error: o se usa el valor devuelto, o el subprograma debería ser un `procedure`.
 
 ```text
-// Llamada a una función: asignar el resultado es obligatorio
+>> Llamada a una función: asignar el resultado es obligatorio
 id : integer = 789333;
 is_true : boolean = call verifying_process with args(id);
 
-// Llamada a un procedimiento
+>> Llamada a un procedimiento
 x : integer = 4;
 y : integer = 3;
 call bump_values with args(x, y);
 
-// Llamada sin argumentos
+>> Llamada sin argumentos
 call reset_counters;
 ```
 
@@ -2293,7 +2401,7 @@ Todo programa ejecutable en Q-Lang comienza en la función `main`, que devuelve 
 
 ```text
 define function main() : integer
-    // sentencias
+    >> sentencias
     return 0;
 end function;
 ```
@@ -2316,8 +2424,8 @@ Q-Lang usa los modificadores `global` e `inherited` para controlar dónde vive u
 limit : global integer = 10;
 
 define procedure scale():
-    limit : integer = 2;    // oculta la 'limit' global dentro de este procedimiento
-    limit *= 3;             // modifica la 'limit' propia del procedimiento (ahora 6)
+    limit : integer = 2;    >> oculta la 'limit' global dentro de este procedimiento
+    limit *= 3;             >> modifica la 'limit' propia del procedimiento (ahora 6)
 end procedure;
 ```
 
@@ -2326,16 +2434,16 @@ end procedure;
 El modificador `global` se usa **fuera de cualquier función o procedimiento** y hace que la variable sea visible en todo el programa. Se permiten tanto declaraciones como definiciones.
 
 ```text
-variable_name : global type = value;            // variable global mutable
-variable_name : global constant type = value;   // constante global de solo lectura
+variable_name : global type = value;            >> variable global mutable
+variable_name : global constant type = value;   >> constante global de solo lectura
 ```
 
 - **Restricción de inicialización.** Una variable global, sea o no constante, **no puede** inicializarse con el resultado de una llamada a un subprograma.
 - **Buena práctica.** Conviene minimizar el estado global mutable. Cuando haga falta compartir un valor con todo el programa, es preferible definirlo como `global constant` con un valor fijo. Así se evitan comportamientos inesperados y malas prácticas que dependen del estado global.
 
 ```text
-max_users : global constant integer = 100;             // válido
-seed : global integer = call make_seed with args(1);   // error: llamada en un inicializador global
+max_users : global constant integer = 100;             >> válido
+seed : global integer = call make_seed with args(1);   >> error: llamada en un inicializador global
 ```
 
 ### 9.2. Ámbito heredado
@@ -2364,7 +2472,7 @@ define procedure foo():
 end procedure;
 
 define procedure goo():
-    x = x + 3;          // válido: goo es un receptor directo de foo (x vale 7)
+    x = x + 3;          >> válido: goo es un receptor directo de foo (x vale 7)
 end procedure;
 ```
 
@@ -2372,12 +2480,12 @@ Alcanzar niveles más profundos requiere un **puntero** explícito. Aquí `goo` 
 
 ```text
 define procedure goo():
-    x = x + 3;                  // válido: receptor directo de foo (x vale 7)
-    call hoo with args(@x);     // 'hoo' está un nivel más allá, así que recibe un puntero
+    x = x + 3;                  >> válido: receptor directo de foo (x vale 7)
+    call hoo with args(@x);     >> 'hoo' está un nivel más allá, así que recibe un puntero
 end procedure;
 
 define procedure hoo(p : integer pointer):
-    ~p = ~p * 2;                // válido: modifica la 'x' de foo a través del puntero (ahora 14)
+    ~p = ~p * 2;                >> válido: modifica la 'x' de foo a través del puntero (ahora 14)
 end procedure;
 ```
 
@@ -2385,7 +2493,7 @@ Sin ese puntero, `hoo` no puede alcanzar `x`:
 
 ```text
 define procedure hoo():
-    x = x * 2;          // error: 'x' no es visible aquí, hoo no es un receptor directo de foo
+    x = x * 2;          >> error: 'x' no es visible aquí, hoo no es un receptor directo de foo
 end procedure;
 ```
 
@@ -2393,12 +2501,12 @@ Una variable declarada sin el modificador `inherited` nunca se comparte:
 
 ```text
 define procedure foo():
-    x : integer = 4;    // privada de foo
+    x : integer = 4;    >> privada de foo
     call goo;
 end procedure;
 
 define procedure goo():
-    x = x + 3;          // error: 'x' no es visible aquí
+    x = x + 3;          >> error: 'x' no es visible aquí
 end procedure;
 ```
 
@@ -2413,7 +2521,7 @@ define procedure foo():
 end procedure;
 
 define procedure goo():
-    count += 1;         // usa la 'count' heredada de foo (ahora 2), ocultando la global
+    count += 1;         >> usa la 'count' heredada de foo (ahora 2), ocultando la global
 end procedure;
 ```
 
@@ -2442,21 +2550,21 @@ Las tres partes de la cabecera pueden combinarse libremente o usarse por separad
 | `declare global constant` | — | **Inválida:** `constant` exige un tipo. |
 
 ```text
-// Solo el ámbito: cada entrada indica su propio tipo
+>> Solo el ámbito: cada entrada indica su propio tipo
 declare global
 (
     max_retries : integer = 3;
     app_name : string = "Q-Lang";
 );
 
-// Ámbito y tipo común (dentro de un subprograma): las entradas solo dan nombre y valor
+>> Ámbito y tipo común (dentro de un subprograma): las entradas solo dan nombre y valor
 declare inherited integer
 (
     counter = 0;
     limit = 100;
 );
 
-// Ámbito, constant y tipo
+>> Ámbito, constant y tipo
 declare global constant integer
 (
     offset = 16;
@@ -2504,10 +2612,10 @@ variable_name : [scope] [constant] type [constant] pointer [= value];
 Un puntero puede inicializarse con la dirección de una variable (`@variable`), con una dirección explícita escrita como literal entero (normalmente hexadecimal, como `$7FFF00`), con una reserva en el *heap* (`allocate type`, véase la [Sección 10.5](#105-gestión-dinámica-de-memoria)) o con `null`. Un puntero declarado sin valor inicial es `null`.
 
 ```text
-// Declaración (el puntero es null)
+>> Declaración (el puntero es null)
 ptr : [scope] [constant] type [constant] pointer;
 
-// Definición
+>> Definición
 ptr : [scope] [constant] type [constant] pointer = @variable;
 ptr : [scope] [constant] type [constant] pointer = address_literal;
 ptr : [scope] [constant] type [constant] pointer = allocate type;
@@ -2518,19 +2626,19 @@ ptr : [scope] [constant] type [constant] pointer = null;
 x : integer = 42;
 y : integer = 7;
 
-ptr : integer pointer = @x;             // apunta a la dirección de memoria de 'x'
-mmio_ptr : integer pointer = $7FFF00;   // apunta a una dirección hexadecimal explícita
+ptr : integer pointer = @x;             >> apunta a la dirección de memoria de 'x'
+mmio_ptr : integer pointer = $7FFF00;   >> apunta a una dirección hexadecimal explícita
 
-~ptr = 100;                             // modifica 'x' de forma indirecta (x vale ahora 100)
-total : integer = ~ptr + 8;             // lee el valor apuntado (total vale 108)
+~ptr = 100;                             >> modifica 'x' de forma indirecta (x vale ahora 100)
+total : integer = ~ptr + 8;             >> lee el valor apuntado (total vale 108)
 
 fixed : constant integer pointer = @x;
-~fixed = 1;                             // válido: el valor apuntado puede cambiar
-fixed = @y;                             // error: la dirección es constante
+~fixed = 1;                             >> válido: el valor apuntado puede cambiar
+fixed = @y;                             >> error: la dirección es constante
 
 reader : integer constant pointer = @x;
-reader = @y;                            // válido: el puntero puede redirigirse
-~reader = 1;                            // error: el valor apuntado es de solo lectura
+reader = @y;                            >> válido: el puntero puede redirigirse
+~reader = 1;                            >> error: el valor apuntado es de solo lectura
 ```
 
 ### 10.3. Puntero nulo
@@ -2541,15 +2649,15 @@ reader = @y;                            // válido: el puntero puede redirigirse
 - **Desreferenciación.** Desreferenciar `null` es un **error de ejecución**.
 
 ```text
-ptr : integer pointer;                  // sin valor inicial: ptr es null
-other : integer pointer = null;         // puntero nulo explícito
+ptr : integer pointer;                  >> sin valor inicial: ptr es null
+other : integer pointer = null;         >> puntero nulo explícito
 
-value : integer = ~ptr;                 // error de ejecución: desreferencia de null
+value : integer = ~ptr;                 >> error de ejecución: desreferencia de null
 
 x : integer = 5;
-ptr = @x;                               // ahora ptr apunta a 'x'
-value = ~ptr;                           // válido: value vale 5
-ptr = null;                             // vuelve a no apuntar a nada
+ptr = @x;                               >> ahora ptr apunta a 'x'
+value = ~ptr;                           >> válido: value vale 5
+ptr = null;                             >> vuelve a no apuntar a nada
 ```
 
 ### 10.4. Aritmética de punteros
@@ -2588,16 +2696,16 @@ nueva_direccion = direccion_base ± (n × tamaño(T))
 
 ```text
 char_ptr : character pointer = $1000;
-char_ptr += 3;                          // la dirección pasa a ser $1003 (+3 × 1 byte)
+char_ptr += 3;                          >> la dirección pasa a ser $1003 (+3 × 1 byte)
 
 int_ptr : integer pointer = $1000;
-int_ptr += 3;                           // la dirección pasa a ser $100C (+3 × 4 = 12 bytes)
+int_ptr += 3;                           >> la dirección pasa a ser $100C (+3 × 4 = 12 bytes)
 
 dbl_ptr : double pointer = $1000;
-dbl_ptr++;                              // la dirección pasa a ser $1008 (+1 × 8 bytes)
+dbl_ptr++;                              >> la dirección pasa a ser $1008 (+1 × 8 bytes)
 
 next_int : integer pointer = int_ptr + 2;
-elem_distance : long = next_int - int_ptr;   // 2 elementos (8 bytes de separación)
+elem_distance : long = next_int - int_ptr;   >> 2 elementos (8 bytes de separación)
 ```
 
 ### 10.5. Gestión dinámica de memoria
@@ -2634,36 +2742,36 @@ Las variables locales viven en la pila de llamadas y desaparecen cuando termina 
 > A diferencia de C o C++, liberar `null` es un error. Comprueba `if ptr != null then` antes de liberar un puntero que pueda ser `null`.
 
 ```text
-// 1. Un solo elemento, con anulación automática
+>> 1. Un solo elemento, con anulación automática
 p : integer pointer = allocate integer;
 ~p = 42;
-resultado : integer = ~p + 8;           // 50
+resultado : integer = ~p + 8;           >> 50
 
-deallocate p;                           // libera el bloque y asigna p = null
-// ~p = 10;                             // error de ejecución: desreferencia de null
-// deallocate p;                        // error de ejecución: liberar null (doble liberación)
+deallocate p;                           >> libera el bloque y asigna p = null
+>> ~p = 10;                             >> error de ejecución: desreferencia de null
+>> deallocate p;                        >> error de ejecución: liberar null (doble liberación)
 
-// 2. Bloque contiguo + aritmética de punteros
+>> 2. Bloque contiguo + aritmética de punteros
 n : integer = 4;
 buffer : integer pointer = allocate integer[n];
 
 for i in integer range[0 .. n) loop
-    ~(buffer + i) = (i + 1) * 10;       // almacena 10, 20, 30, 40
+    ~(buffer + i) = (i + 1) * 10;       >> almacena 10, 20, 30, 40
 end loop;
 
-tercero : integer = ~(buffer + 2);      // 30
-deallocate buffer;                      // libera el bloque y asigna buffer = null
+tercero : integer = ~(buffer + 2);      >> 30
+deallocate buffer;                      >> libera el bloque y asigna buffer = null
 
-// 3. Usos inválidos
-// mal_tipo : integer = allocate integer;           // error semántico: el resultado es un 'integer pointer'
-// mal_tam : double pointer = allocate double[0];   // error semántico: contador estático no positivo
-// fixed : constant integer pointer = allocate integer;
-// deallocate fixed;                                // error semántico: 'fixed' tiene dirección constante
-// deallocate null;                                 // error semántico: 'null' no es una variable modificable
+>> 3. Usos inválidos
+>> mal_tipo : integer = allocate integer;           >> error semántico: el resultado es un 'integer pointer'
+>> mal_tam : double pointer = allocate double[0];   >> error semántico: contador estático no positivo
+>> fixed : constant integer pointer = allocate integer;
+>> deallocate fixed;                                >> error semántico: 'fixed' tiene dirección constante
+>> deallocate null;                                 >> error semántico: 'null' no es una variable modificable
 
 x : integer = 5;
 no_heap : integer pointer = @x;
-// deallocate no_heap;                              // error de ejecución: la dirección no se reservó en el heap
+>> deallocate no_heap;                              >> error de ejecución: la dirección no se reservó en el heap
 ```
 
 ---
@@ -2694,13 +2802,16 @@ Las siguientes partes del lenguaje forman parte de su diseño y se documentarán
 | Puntero nulo | `p : integer pointer;` · `p = null;` |
 | Aritmética de punteros | `p + 1` (desplaza `tamaño(T)` bytes) · `p += n` · `p2 - p1` |
 | Memoria dinámica | `p : integer pointer = allocate integer;` · `allocate integer[n]` · `deallocate p;` (libera y asigna `p = null`) |
+| Comentario | `>> texto hasta el final de la línea` |
 | Literales enteros | `42` · `%1010` (binario) · `#755` (octal) · `$FF` (hexadecimal) |
+| Literales reales | `3.14` · `1.5E10` · `2.0e-3` |
+| Literales de carácter y cadena | `'A'` · `'\n'` · `"texto"` · `"una \"cita\" breve"` |
 | Conversión de tipo | `x as float` · `precio as integer` |
 | Tupla e indexación | `t : integer tuple = (1, 2, 3);` · `x = t[0];` (solo lectura) |
 | Tabla e indexación | `v : integer table = [1, 2, 3];` · `v[0] = 10;` (lectura y escritura) |
 | Asignación | `x = x + 1;` · `x += 1;` · `x *= 2;` · `a = b = 0;` |
 | Ternario | `(E) ? a : b` |
-| Condicional | `if E then … else if E' then … else … end if;` |
+| Condicional | `if E1 then … else if E2 then … else … end if;` |
 | Bucle while | `while E loop … end loop;` |
 | Bucle for | `for i in integer range[0 .. 10) loop … end loop;` · `range[1 .. 10]` |
 | Salida anticipada | `break;` · `return v;` · `return early;` |
