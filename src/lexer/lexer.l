@@ -1,7 +1,10 @@
 %option noyywrap nounput noinput yylineno
 %{
     #include <stdio.h>
-    #include "tokens.h"
+    #include "parser.hpp"
+    #define YY_USER_ACTION yylloc.first_line = yylloc.last_line = yylineno;
+
+    int scanner_errors = 0;  
 %}
 
 LETTER      [A-Za-z]
@@ -60,6 +63,7 @@ UNKNOWN_SYMBOL   .
 "if"            { return KW_IF; }
 "then"          { return KW_THEN; }
 "else"          { return KW_ELSE; }
+"elseif"        { return KW_ELSEIF; }
 "while"         { return KW_WHILE; }
 "for"           { return KW_FOR; }
 "in"            { return KW_IN; }
@@ -131,44 +135,24 @@ UNKNOWN_SYMBOL   .
 ","             { return COMMA; }
 ".."            { return DOTDOT; }
 
-{ID}            { return ID; }
-{DECIMAL}       { return INT_LIT; }
-{BIN_NUM}       { return INT_LIT; }
-{OCT_NUM}       { return INT_LIT; }
-{HEX_NUM}       { return INT_LIT; }
-{REAL}          { return REAL_LIT; }
-{CHAR}          { return CHAR_LIT; }
-{STRING}        { return STR_LIT; }
+{ID}            { yylval.text = new std::string(yytext); return ID; }
+{DECIMAL}       { yylval.text = new std::string(yytext); return INT_LIT; }
+{BIN_NUM}       { yylval.text = new std::string(yytext); return INT_LIT; }
+{OCT_NUM}       { yylval.text = new std::string(yytext); return INT_LIT; }
+{HEX_NUM}       { yylval.text = new std::string(yytext); return INT_LIT; }
+{REAL}          { yylval.text = new std::string(yytext); return REAL_LIT; }
+{CHAR}          { yylval.text = new std::string(yytext); return CHAR_LIT; }
+{STRING}        { yylval.text = new std::string(yytext); return STR_LIT; }
 {COMMENT}       { /* Ignore all comments */}
 {WHITESPACES}   { /* Ignore all whitespaces */}
 
-{LEFT_ZEROS}        { fprintf(stderr, "Line %d: number with zeros to the left '%s'\n", yylineno, yytext); }
-{WRONG_ID_START}    { fprintf(stderr, "Line %d: wrong start symbol for the identifier '%s'\n", yylineno, yytext); }
-{MISMATCH_BASE}     { fprintf(stderr, "Line %d: identifier cannot start with a digit '%s'\n", yylineno, yytext); }
-{WRONG_REAL_NUM}    { fprintf(stderr, "Line %d: wrong real number provided '%s'\n", yylineno, yytext); }
-{UNCLOSED_CHAR}     { fprintf(stderr, "Line %d: unclosed char '%s'\n", yylineno, yytext); }
-{INVALID_CHAR}      { fprintf(stderr, "Line %d: invalid char format provided '%s'\n", yylineno, yytext); }
-{UNCLOSED_STR}      { fprintf(stderr, "Line %d: unclosed string '%s'\n", yylineno, yytext); }
-{INVALID_STR}       { fprintf(stderr, "Line %d: invalid string format provided '%s'\n", yylineno, yytext); }
-{UNKNOWN_SYMBOL}    { fprintf(stderr, "Line %d: unexpected character '%s'\n", yylineno, yytext); }
+{LEFT_ZEROS}        { scanner_errors++; fprintf(stderr, "Line %d: number with zeros to the left '%s'\n", yylineno, yytext); }
+{WRONG_ID_START}    { scanner_errors++; fprintf(stderr, "Line %d: identifier cannot start with a digit '%s'\n", yylineno, yytext); }
+{MISMATCH_BASE}     { scanner_errors++; fprintf(stderr, "Line %d: invalid digits for number base '%s'\n", yylineno, yytext); }
+{WRONG_REAL_NUM}    { scanner_errors++; fprintf(stderr, "Line %d: wrong real number provided '%s'\n", yylineno, yytext); }
+{UNCLOSED_CHAR}     { scanner_errors++; fprintf(stderr, "Line %d: unclosed char '%s'\n", yylineno, yytext); }
+{INVALID_CHAR}      { scanner_errors++; fprintf(stderr, "Line %d: invalid char format provided '%s'\n", yylineno, yytext); }
+{UNCLOSED_STR}      { scanner_errors++; fprintf(stderr, "Line %d: unclosed string '%s'\n", yylineno, yytext); }
+{INVALID_STR}       { scanner_errors++; fprintf(stderr, "Line %d: invalid string format provided '%s'\n", yylineno, yytext); }
+{UNKNOWN_SYMBOL}    { scanner_errors++; fprintf(stderr, "Line %d: unexpected character '%s'\n", yylineno, yytext); }
 %%
-int main(int argc, char** argv) {
-    if(argc < 2) {
-        fprintf(stderr, "Usage: %s <file_name>\n", argv[0]);
-        return 1;
-    }
-
-    yyin = fopen(argv[1], "r");
-    if(yyin == nullptr) {
-        perror(argv[1]);
-        return 1;
-    }
-
-    int token;
-    while((token = yylex()) != 0) {
-        printf("%d %s\n", token, yytext);
-    }
-
-    fclose(yyin);
-    return 0;
-}
