@@ -13,7 +13,7 @@ An imperative, strongly typed programming language and its compiler, <code>qlang
 
 <a id="english"></a>
 
-> **Q-Lang is a work in progress.** The lexical analyzer is implemented; the remaining compiler phases and some parts of the specification are still pending. Items marked with 🚧 are intentionally left open and will be defined in future revisions.
+> **Q-Lang is a work in progress.** The lexical and syntactic analyzers are implemented; the remaining compiler phases and some parts of the specification are still pending. Items marked with 🚧 are intentionally left open and will be defined in future revisions.
 
 ## Contents
 
@@ -75,7 +75,7 @@ An imperative, strongly typed programming language and its compiler, <code>qlang
 
 **Q-Lang** (*Quirky Language*) is an imperative, strongly typed programming language designed and implemented as part of a **Compilers** course project. This repository contains two things: the **specification of the language** and the **implementation of its compiler**, `qlangc`.
 
-> 🚧 **Section in development.** The project objectives, a detailed description of each compiler phase, and the build and run instructions will be added here soon.
+> 🚧 **Section in development.** The project objectives and a detailed description of each compiler phase will be added here soon.
 
 ### Compilation pipeline
 
@@ -85,7 +85,7 @@ The compiler is organized in the classic sequence of phases. Each phase consumes
 flowchart LR
     A["Q-Lang<br/>source code"] --> B["Lexical<br/>analysis"]
     B -->|tokens| C["Syntactic<br/>analysis"]
-    C -->|syntax tree| D["Semantic<br/>analysis"]
+    C -->|AST| D["Semantic<br/>analysis"]
     D -->|validated program| E["Code<br/>generation"]
     E --> F["Target<br/>code"]
 ```
@@ -93,9 +93,68 @@ flowchart LR
 | Phase | Responsibility | Typical errors reported | Status |
 | :--- | :--- | :--- | :---: |
 | **Lexical analysis** | Splits the source text into tokens (identifiers, keywords, literals, operators). | Malformed numbers, unclosed literals, unknown symbols | Implemented |
-| **Syntactic analysis** | Checks that the token sequence follows the grammar of the language. | Missing `;`, unclosed blocks | 🚧 Pending |
+| **Syntactic analysis** | Checks that the token sequence follows the grammar of the language and builds the abstract syntax tree (AST). | Missing `;`, unclosed blocks | Implemented |
 | **Semantic analysis** | Checks meaning: declared names, type compatibility, constant and return rules. | Type mismatch, assignment to a `constant` | 🚧 Pending |
 | **Code generation** | Produces the target code for the validated program. | — | 🚧 Pending |
+
+### Building the compiler
+
+`qlangc` is written in C++ with **Flex** (scanner) and **Bison** 3.0 or later (parser). From the root of the repository:
+
+```bash
+mkdir -p build
+bison -d -o build/parser.cpp src/parser/parser.y
+flex -o build/lexer.cpp src/lexer/lexer.l
+g++ -Wall -Isrc -Ibuild build/parser.cpp build/lexer.cpp src/ast/ast.cpp src/main.cpp -o build/qlangc
+```
+
+Bison runs first because it generates `parser.hpp`, which both the scanner and `main.cpp` include. The `build/` directory only holds generated files, so it can be deleted at any time.
+
+### Usage
+
+```bash
+build/qlangc program.ql          # checks the program
+build/qlangc program.ql --ast    # also prints its syntax tree
+```
+
+A correct program prints nothing unless `--ast` is given. The tree shows how each expression is grouped; here, the product is a child of the sum:
+
+```text
+total : global integer = 1 + 2 * 3;
+```
+
+```text
+Program
+  VarDeclaration total global
+    BasicType integer
+    Binary +
+      Literal integer 1
+      Binary *
+        Literal integer 2
+        Literal integer 3
+```
+
+Error messages go to the standard error output with their line number, and the exit code tells what happened:
+
+| Exit code | Meaning |
+| :---: | :--- |
+| `0` | The program is lexically and syntactically correct. |
+| `1` | Syntax error. For now, the parser stops at the first one. |
+| `2` | The parser ran out of memory. |
+| `3` | The file name is missing. |
+| `4` | The file cannot be opened. |
+| `5` | Lexical errors. This code takes priority over a syntax error in the same file. |
+
+### Project structure
+
+| Path | Contents |
+| :--- | :--- |
+| `src/lexer/lexer.l` | Scanner: patterns, keywords and lexical errors. |
+| `src/parser/parser.y` | Parser: grammar, precedence table and the actions that build the AST. |
+| `src/ast/` | AST nodes (`ast.hpp`) and how they are printed (`ast.cpp`). |
+| `src/main.cpp` | Entry point: command-line options and exit codes. |
+| `tests/` | Q-Lang programs used to test the compiler. |
+| `build/` | Generated files and the `qlangc` executable. |
 
 ---
 
@@ -103,7 +162,7 @@ flowchart LR
 
 ### Design principles
 
-- **Imperative.** A program is a sequence of statements that read and modify state.
+- **Imperative.** A program is a set of subprograms whose statements read and modify state.
 - **Strongly typed.** Every variable, parameter and function result has a declared type, and implicit conversions between different types are forbidden.
 - **Explicit by design.** Functions (which return a value) and procedures (which do not) are different constructs, every subprogram invocation uses the `call` keyword, type conversions require `as`, and a function's result can never be silently discarded.
 - **Keyword-delimited blocks.** Blocks are opened and closed with words (`then`, `loop`, `end if;`, …) instead of braces or indentation.
@@ -180,7 +239,7 @@ These words are reserved and cannot be used as identifiers. They are case-sensit
 | :--- | :--- |
 | **Declarations and scope** | `define` · `declare` · `function` · `procedure` · `label` · `constant` · `global` · `inherited` |
 | **Subprogram calls** | `call` · `with` · `args` · `return` · `early` |
-| **Control flow and jumps** | `if` · `then` · `else` · `while` · `for` · `in` · `range` · `loop` · `break` · `goto` · `pass` · `end` |
+| **Control flow and jumps** | `if` · `then` · `else` · `elseif` · `while` · `for` · `in` · `range` · `loop` · `break` · `goto` · `pass` · `end` |
 | **Logical, arithmetic and conversion operators** | `and` · `or` · `not` · `xor` · `mod` · `as` |
 | **Dynamic memory management** | `allocate` · `deallocate` |
 | **Literal values** | `True` · `False` · `null` |
@@ -194,6 +253,7 @@ The name `main` is not a keyword, but it is also special: it identifies the func
 
 - Every **statement** ends with a semicolon (`;`).
 - Every **block** is closed with the `end` keyword followed by the construct it closes, also terminated by `;`.
+- An **expression** can only be used as a statement if it changes something: assignments, simple or compound, and `++` / `--`. A line such as `a + b;` computes a value and discards it, so it is a syntax error.
 
 | Construct | Opening | Closing |
 | :--- | :--- | :--- |
@@ -217,7 +277,7 @@ total : integer = 20 // 4;     >> a comment after a statement
 
 ### 3.6. Lexical Errors
 
-The scanner reports each malformed element with its line number and **continues the analysis**, so a single run shows every lexical error in the file.
+The scanner reports each malformed element with its line number and **continues the analysis**, so a single run shows every lexical error it finds. A program with lexical errors is always rejected.
 
 | Error | Examples |
 | :--- | :--- |
@@ -318,6 +378,7 @@ variable_name : type tuple = (value1, value2, value3, ...);
 
 - **Immutability.** The contents of a tuple cannot be modified at runtime. Its values and length are fixed and evaluated at compile time.
 - **Homogeneity.** All the elements of a tuple share a single type, which can be basic or compound. This allows tuples and tables to be nested inside other tuples.
+- **Single-element tuples.** They need a trailing comma: `(5,)` is a tuple, whereas `(5)` is the number 5 in parentheses.
 - **Empty tuples.** An empty tuple is written `()`. A tuple declared without an initial value is assigned `()` by default.
 - **Element access.** Elements are read through zero-based indexing (`t[i]`), described in [Section 4.5](#45-indexing).
 
@@ -326,11 +387,12 @@ variable_name : type tuple = (value1, value2, value3, ...);
 A `table` is an ordered, **mutable** collection of fixed size: the Q-Lang equivalent of a fixed-length array.
 
 ```text
+variable_name : type table[size];
 variable_name : type table = [value1, value2, value3, ...];
 ```
 
 - **Fixed size, mutable contents.** The length of a table is fixed when it is created, while its elements can be read and reassigned at runtime.
-- **Dimensions.** In a **declaration** without initial values, the dimensions must be specified. In a **definition** with explicit values, the compiler **infers** the dimensions automatically.
+- **Dimensions.** They are written in square brackets after `table`. In a **declaration** without initial values they are mandatory. In a **definition** with explicit values, the compiler **infers** them automatically.
 - **Element access.** Elements are read and modified through zero-based indexing (`v[i]` and `v[i] = value`), described in [Section 4.5](#45-indexing).
 
 **Tuple vs. table at a glance**
@@ -343,7 +405,17 @@ variable_name : type table = [value1, value2, value3, ...];
 | Indexing `c[i]` | Read-only (R-value) | Read and write (R-value and L-value) |
 | Default when uninitialized | `()` | Dimensions are mandatory |
 
-<!-- TODO(spec): define the syntax to specify table dimensions in a declaration, and the notation for nested compound types (e.g. a tuple of tables). -->
+**Nested types**
+
+Types are read **from left to right**: each word wraps everything written before it.
+
+```text
+grades : integer table[10];                 >> a table of 10 integers
+rows : integer table[3] tuple;              >> a tuple of tables of 3 integers
+matrix : integer table[3] table[2];         >> a table of 2 tables of 3 integers
+```
+
+Indexing starts from the outermost container, which is the **last** one written. In `matrix[i][j]`, `i` goes from `0` to `1` and `j` from `0` to `2`.
 
 ### 4.5. Indexing
 
@@ -481,7 +553,7 @@ variable_name : [scope] [constant] type;
 variable_name : [scope] [constant] type = value;
 ```
 
-> In syntax templates, square brackets mark **optional** parts and should not be typed, except for the `[ ]` delimiters of table literals and indexing. Both `[scope]` (`global` or `inherited`, see [Section 9](#9-visibility-and-scope)) and `[constant]` are optional, but whenever they appear they **must** follow this exact order before `type`. Pointers add one more optional `constant`, right before `pointer` (see [Section 10](#10-pointers)).
+> In syntax templates, square brackets mark **optional** parts and should not be typed, except for the `[ ]` delimiters of table literals, table dimensions, indexing, `range` and `allocate`. Both `[scope]` (`global` or `inherited`, see [Section 9](#9-visibility-and-scope)) and `[constant]` are optional, but whenever they appear they **must** follow this exact order before `type`. Pointers add one more optional `constant`, right before `pointer` (see [Section 10](#10-pointers)).
 
 ### 5.1. Declaration
 
@@ -686,7 +758,7 @@ Q-Lang has **14 levels**, listed from the highest precedence (evaluated first) t
 
 **Logical operators (levels 9–12).** Unlike the `!` of C, the keyword `not` sits below the comparisons, so `not a == b` is `not (a == b)`; if `not` bound tighter, it would mean `(not a) == b`, a type error whenever `a` is an integer. As a prefix operator it groups from right to left (`not not flag` is `not (not flag)`). Among the binary operators, `and` binds tighter than `xor`, which binds tighter than `or`, following Boolean algebra: `A or B and C` is `A or (B and C)`. They group from left to right, which is what allows short-circuit evaluation in code such as `ptr != null and ~ptr > 0`.
 
-**Ternary (level 13).** Its condition and branches usually contain arithmetic or comparisons, so it sits almost at the bottom and none of them needs parentheses. It groups from right to left, which allows chains in the style of `else if`: `score >= 9 ? 'A' : score >= 7 ? 'B' : 'C'` is `score >= 9 ? 'A' : (score >= 7 ? 'B' : 'C')`.
+**Ternary (level 13).** Its condition and branches usually contain arithmetic or comparisons, so it sits almost at the bottom and none of them needs parentheses. It groups from right to left, which allows chains in the style of `elseif`: `score >= 9 ? 'A' : score >= 7 ? 'B' : 'C'` is `score >= 9 ? 'A' : (score >= 7 ? 'B' : 'C')`.
 
 **Assignment (level 14).** It has the lowest precedence because it stores the result of a whole expression: in `total += a * b + 1;` the entire right-hand side is reduced to a single value first. It groups from right to left, which allows chained assignments: `a = b = c = 0` is `a = (b = (c = 0))`. Grouping from the left would try to assign to `(a = b)`, which is not a location that can be assigned.
 
@@ -720,14 +792,16 @@ end if;
 >> Chained conditional
 if E1 then
     >> statements
-else if E2 then
+elseif E2 then
     >> statements
-else if E3 then
+elseif E3 then
     >> statements
 else
     >> else-statements
 end if;
 ```
+
+`elseif` is a **single word** and belongs to the same conditional, so the whole chain is closed with one `end if;`. Written separately, `else if` opens a **new** conditional inside the `else` block, which needs its own `end if;`.
 
 ### 7.2. While Loop
 
@@ -972,12 +1046,15 @@ call subprogram_name with args(arg1, arg2, ...);   >> with arguments
 call subprogram_name;                              >> without arguments
 ```
 
-> **Mandatory return rule.** Q-Lang **forbids calling a function without assigning its return value** to a variable. This prevents results from being discarded by mistake: either the returned value is used, or the subprogram should be a `procedure`.
+A call to a function is an expression, so it can appear wherever a value is expected: an assignment, a `return`, a condition or an argument of another call. A call to a procedure produces no value and is always a statement on its own.
+
+> **Mandatory use rule.** Q-Lang **forbids discarding the return value of a function**: calling one as a standalone statement is a semantic error. Either the returned value is used, or the subprogram should be a `procedure`.
 
 ```text
->> Function call: assigning the result is mandatory
+>> Function call: the result must be used
 id : integer = 789333;
 is_true : boolean = call verifying_process with args(id);
+total : integer = 1 + call sum_up_to with args(10);
 
 >> Procedure call
 x : integer = 4;
@@ -1022,7 +1099,7 @@ define procedure scale():
 end procedure;
 ```
 
-<!-- TODO(spec): decide whether a variable with no modifier is allowed outside any subprogram. -->
+**What can appear outside a subprogram.** Only global variables (declared one by one or with [`declare global`](#93-grouped-declarations)), [label declarations](#75-labels-and-jumps), functions and procedures. Any other statement must be inside a subprogram, and a variable declared outside without `global` is a semantic error.
 
 ### 9.1. Global Scope
 
@@ -1124,7 +1201,7 @@ end procedure;
 
 ### 9.3. Grouped Declarations
 
-Writing the scope, the `constant` modifier and the type over and over becomes verbose when several variables share them. The `declare` block states those shared parts **once**, in its header, and each entry only supplies what the header leaves out. `declare inherited` is only valid inside a subprogram, just like a single `inherited` declaration.
+Writing the scope, the `constant` modifier and the type over and over becomes verbose when several variables share them. The `declare` block states those shared parts **once**, in its header, and each entry only supplies what the header leaves out. `declare inherited` is only valid inside a subprogram, just like a single `inherited` declaration. Outside a subprogram, the header must include `global`.
 
 ```text
 declare [scope] [constant] [type]
@@ -1168,8 +1245,6 @@ declare global constant integer
 ```
 
 > A `constant` inside a subprogram behaves like `final` in Java: once initialized it cannot be reassigned, which allows the compiler to apply optimizations at compile time.
-
-<!-- TODO(spec): decide what a `declare` without scope means outside any subprogram (see the open point on variables with no modifier). -->
 
 ---
 
@@ -1318,11 +1393,12 @@ Local variables live on the call stack and disappear when their subprogram retur
 **Rules**
 
 1. **Typed result, no casts.** `allocate T` and `allocate T[count]` produce a `T pointer` directly, so no `as` conversion is needed.
-2. **Integer count.** In `allocate T[count]`, `count` must be an integer value (`integer`, `long` or an integer literal).
-3. **Modifiable operand.** `deallocate ptr;` writes `null` back into `ptr`, so its operand must be a modifiable variable of type `T pointer` or `T constant pointer`, such as a pointer variable or a mutable table element (`ptrs[i]`). Expressions that are not variables (`null`, `ptr + 1`, `@x`) and pointers with a constant address (`constant T pointer`) are rejected.
-4. **Automatic nullification.** After the block is released, `ptr` becomes `null`, so it never stays as a dangling pointer.
-5. **Uninitialized contents.** Newly allocated memory is **not** zeroed: write to it before reading it.
-6. **Manual lifetime.** There is no garbage collector. A block stays alive until it is released with `deallocate`, and losing every pointer to a live block causes a **memory leak**.
+2. **Allowed types.** `T` can be any type except a `tuple` or a `table`. To reserve several elements, use the count: `allocate integer[10]`.
+3. **Integer count.** In `allocate T[count]`, `count` must be an integer value (`integer`, `long` or an integer literal).
+4. **Modifiable operand.** `deallocate ptr;` writes `null` back into `ptr`, so its operand must be a modifiable variable of type `T pointer` or `T constant pointer`, such as a pointer variable or a mutable table element (`ptrs[i]`). Expressions that are not variables (`null`, `ptr + 1`, `@x`) and pointers with a constant address (`constant T pointer`) are rejected.
+5. **Automatic nullification.** After the block is released, `ptr` becomes `null`, so it never stays as a dangling pointer.
+6. **Uninitialized contents.** Newly allocated memory is **not** zeroed: write to it before reading it.
+7. **Manual lifetime.** There is no garbage collector. A block stays alive until it is released with `deallocate`, and losing every pointer to a live block causes a **memory leak**.
 
 **Error conditions**
 
@@ -1375,13 +1451,14 @@ not_heap : integer pointer = @x;
 
 ## 11. Roadmap
 
-The following parts of the language are part of its design and will be documented in future revisions.
+The following parts of the language and its compiler are planned and will be documented in future revisions.
 
 | Feature | Description | Status |
 | :--- | :--- | :---: |
 | **String operations** | Indexing, concatenation, length and built-in routines for `string`. | 🚧 Planned |
 | **Standard runtime library** | Keyboard input, screen output and file I/O routines invoked via `call`. | 🚧 Planned |
-| **Compiler documentation** | Project objectives, phase-by-phase description, build and run instructions. | 🚧 In progress |
+| **Syntax error recovery** | Continue after a syntax error to report several in a single run. | 🚧 Planned |
+| **Compiler documentation** | Project objectives and phase-by-phase description. | 🚧 In progress |
 
 ---
 
@@ -1404,11 +1481,12 @@ The following parts of the language are part of its design and will be documente
 | Real literals | `3.14` · `1.5E10` · `2.0e-3` |
 | Character and string literals | `'A'` · `'\n'` · `"text"` · `"a \"quoted\" word"` |
 | Type conversion | `x as float` · `price as integer` |
-| Tuple and indexing | `t : integer tuple = (1, 2, 3);` · `x = t[0];` (read-only) |
-| Table and indexing | `v : integer table = [1, 2, 3];` · `v[0] = 10;` (read and write) |
+| Tuple and indexing | `t : integer tuple = (1, 2, 3);` · `(5,)` · `x = t[0];` (read-only) |
+| Nested types | `integer table[3] tuple` (a tuple of tables of 3 integers) |
+| Table and indexing | `v : integer table[3];` · `v : integer table = [1, 2, 3];` · `v[0] = 10;` (read and write) |
 | Assignment | `x = x + 1;` · `x += 1;` · `x *= 2;` · `a = b = 0;` |
 | Ternary | `(E) ? a : b` |
-| Conditional | `if E1 then … else if E2 then … else … end if;` |
+| Conditional | `if E1 then … elseif E2 then … else … end if;` |
 | While loop | `while E loop … end loop;` |
 | For loop | `for i in integer range[0 .. 10) loop … end loop;` · `range[1 .. 10]` |
 | Early exit | `break;` · `return v;` · `return early;` |
@@ -1416,7 +1494,7 @@ The following parts of the language are part of its design and will be documente
 | Empty block | `pass;` |
 | Function | `define function f(p : type) : type … return v; end function;` |
 | Procedure | `define procedure p(x : type): … end procedure;` |
-| Function call | `r : type = call f with args(a);` · `r : type = call f;` |
+| Function call | `r : type = call f with args(a);` · `return 1 + call f;` |
 | Procedure call | `call p with args(a);` · `call p;` |
 | Entry point | `define function main() : integer … return 0; end function;` |
 
@@ -1426,7 +1504,7 @@ The following parts of the language are part of its design and will be documente
 
 <a id="español"></a>
 
-> **Q-Lang es un trabajo en curso.** El analizador léxico ya está implementado; las demás fases del compilador y algunas partes de la especificación siguen pendientes. Los elementos marcados con 🚧 se dejan abiertos de forma intencionada y se definirán en futuras revisiones.
+> **Q-Lang es un trabajo en curso.** Los analizadores léxico y sintáctico ya están implementados; las demás fases del compilador y algunas partes de la especificación siguen pendientes. Los elementos marcados con 🚧 se dejan abiertos de forma intencionada y se definirán en futuras revisiones.
 
 ## Contenidos
 
@@ -1488,7 +1566,7 @@ The following parts of the language are part of its design and will be documente
 
 **Q-Lang** (*Quirky Language*) es un lenguaje de programación imperativo y fuertemente tipado, diseñado e implementado como parte de una práctica de **Compiladores**. Este repositorio contiene dos cosas: la **especificación del lenguaje** y la **implementación de su compilador**, `qlangc`.
 
-> 🚧 **Sección en desarrollo.** Próximamente se añadirán aquí los objetivos de la práctica, la descripción detallada de cada fase del compilador y las instrucciones de compilación y ejecución.
+> 🚧 **Sección en desarrollo.** Próximamente se añadirán aquí los objetivos de la práctica y la descripción detallada de cada fase del compilador.
 
 ### Pipeline de compilación
 
@@ -1498,7 +1576,7 @@ El compilador se organiza en la secuencia clásica de fases. Cada fase recibe la
 flowchart LR
     A["Código fuente<br/>Q-Lang"] --> B["Análisis<br/>léxico"]
     B -->|tokens| C["Análisis<br/>sintáctico"]
-    C -->|árbol sintáctico| D["Análisis<br/>semántico"]
+    C -->|AST| D["Análisis<br/>semántico"]
     D -->|programa validado| E["Generación<br/>de código"]
     E --> F["Código<br/>objetivo"]
 ```
@@ -1506,9 +1584,68 @@ flowchart LR
 | Fase | Responsabilidad | Errores típicos que notifica | Estado |
 | :--- | :--- | :--- | :---: |
 | **Análisis léxico** | Divide el texto fuente en tokens (identificadores, palabras clave, literales, operadores). | Números mal formados, literales sin cerrar, símbolos desconocidos | Implementado |
-| **Análisis sintáctico** | Comprueba que la secuencia de tokens respeta la gramática del lenguaje. | Falta de `;`, bloques sin cerrar | 🚧 Pendiente |
+| **Análisis sintáctico** | Comprueba que la secuencia de tokens respeta la gramática del lenguaje y construye el árbol sintáctico abstracto (AST). | Falta de `;`, bloques sin cerrar | Implementado |
 | **Análisis semántico** | Comprueba el significado: nombres declarados, compatibilidad de tipos, reglas de constantes y retorno. | Tipos incompatibles, asignación a una `constant` | 🚧 Pendiente |
 | **Generación de código** | Produce el código objetivo del programa validado. | — | 🚧 Pendiente |
+
+### Construir el compilador
+
+`qlangc` está escrito en C++ con **Flex** (analizador léxico) y **Bison** 3.0 o posterior (analizador sintáctico). Desde la raíz del repositorio:
+
+```bash
+mkdir -p build
+bison -d -o build/parser.cpp src/parser/parser.y
+flex -o build/lexer.cpp src/lexer/lexer.l
+g++ -Wall -Isrc -Ibuild build/parser.cpp build/lexer.cpp src/ast/ast.cpp src/main.cpp -o build/qlangc
+```
+
+Bison se ejecuta primero porque genera `parser.hpp`, que incluyen tanto el analizador léxico como `main.cpp`. El directorio `build/` solo contiene ficheros generados, así que puede borrarse en cualquier momento.
+
+### Uso
+
+```bash
+build/qlangc programa.ql          # comprueba el programa
+build/qlangc programa.ql --ast    # además, imprime su árbol sintáctico
+```
+
+Un programa correcto no imprime nada, salvo que se indique `--ast`. El árbol muestra cómo se agrupa cada expresión; aquí, el producto es hijo de la suma:
+
+```text
+total : global integer = 1 + 2 * 3;
+```
+
+```text
+Program
+  VarDeclaration total global
+    BasicType integer
+    Binary +
+      Literal integer 1
+      Binary *
+        Literal integer 2
+        Literal integer 3
+```
+
+Los mensajes de error se escriben en la salida de errores con su número de línea, y el código de salida indica qué ha ocurrido:
+
+| Código de salida | Significado |
+| :---: | :--- |
+| `0` | El programa es correcto léxica y sintácticamente. |
+| `1` | Error sintáctico. Por ahora, el analizador se detiene en el primero. |
+| `2` | El analizador sintáctico se ha quedado sin memoria. |
+| `3` | Falta el nombre del fichero. |
+| `4` | No se puede abrir el fichero. |
+| `5` | Errores léxicos. Este código tiene prioridad sobre un error sintáctico en el mismo fichero. |
+
+### Estructura del proyecto
+
+| Ruta | Contenido |
+| :--- | :--- |
+| `src/lexer/lexer.l` | Analizador léxico: patrones, palabras clave y errores léxicos. |
+| `src/parser/parser.y` | Analizador sintáctico: gramática, tabla de precedencia y acciones que construyen el AST. |
+| `src/ast/` | Nodos del AST (`ast.hpp`) y cómo se imprimen (`ast.cpp`). |
+| `src/main.cpp` | Punto de entrada: opciones de la línea de órdenes y códigos de salida. |
+| `tests/` | Programas en Q-Lang para probar el compilador. |
+| `build/` | Ficheros generados y el ejecutable `qlangc`. |
 
 ---
 
@@ -1516,7 +1653,7 @@ flowchart LR
 
 ### Principios de diseño
 
-- **Imperativo.** Un programa es una secuencia de sentencias que leen y modifican el estado.
+- **Imperativo.** Un programa es un conjunto de subprogramas cuyas sentencias leen y modifican el estado.
 - **Fuertemente tipado.** Toda variable, parámetro y resultado de función tiene un tipo declarado, y se prohíben las conversiones implícitas entre tipos distintos.
 - **Explícito por diseño.** Las funciones (que devuelven un valor) y los procedimientos (que no) son construcciones distintas, toda invocación de un subprograma usa la palabra clave `call`, las conversiones de tipo exigen `as`, y el resultado de una función nunca puede descartarse en silencio.
 - **Bloques delimitados por palabras clave.** Los bloques se abren y se cierran con palabras (`then`, `loop`, `end if;`, …) en lugar de llaves o sangrado.
@@ -1593,7 +1730,7 @@ Estas palabras están reservadas y no pueden usarse como identificadores. Distin
 | :--- | :--- |
 | **Declaraciones y ámbito** | `define` · `declare` · `function` · `procedure` · `label` · `constant` · `global` · `inherited` |
 | **Llamadas a subprogramas** | `call` · `with` · `args` · `return` · `early` |
-| **Control de flujo y saltos** | `if` · `then` · `else` · `while` · `for` · `in` · `range` · `loop` · `break` · `goto` · `pass` · `end` |
+| **Control de flujo y saltos** | `if` · `then` · `else` · `elseif` · `while` · `for` · `in` · `range` · `loop` · `break` · `goto` · `pass` · `end` |
 | **Operadores lógicos, aritméticos y de conversión** | `and` · `or` · `not` · `xor` · `mod` · `as` |
 | **Gestión dinámica de memoria** | `allocate` · `deallocate` |
 | **Valores literales** | `True` · `False` · `null` |
@@ -1607,6 +1744,7 @@ El nombre `main` no es una palabra clave, pero también es especial: identifica 
 
 - Toda **sentencia** termina con un punto y coma (`;`).
 - Todo **bloque** se cierra con la palabra `end` seguida de la construcción que cierra, también terminada en `;`.
+- Una **expresión** solo puede usarse como sentencia si modifica algo: las asignaciones, simples o compuestas, y `++` / `--`. Una línea como `a + b;` calcula un valor y lo descarta, así que es un error de sintaxis.
 
 | Construcción | Apertura | Cierre |
 | :--- | :--- | :--- |
@@ -1630,7 +1768,7 @@ total : integer = 20 // 4;     >> un comentario detrás de una sentencia
 
 ### 3.6. Errores léxicos
 
-El analizador léxico notifica cada elemento mal formado con su número de línea y **continúa el análisis**, de modo que una sola ejecución muestra todos los errores léxicos del fichero.
+El analizador léxico notifica cada elemento mal formado con su número de línea y **continúa el análisis**, de modo que una sola ejecución muestra todos los errores léxicos que encuentra. Un programa con errores léxicos siempre se rechaza.
 
 | Error | Ejemplos |
 | :--- | :--- |
@@ -1731,6 +1869,7 @@ variable_name : type tuple = (value1, value2, value3, ...);
 
 - **Inmutabilidad.** El contenido de una tupla no puede modificarse en tiempo de ejecución. Sus valores y su longitud quedan fijados y se evalúan en tiempo de compilación.
 - **Homogeneidad.** Todos los elementos de una tupla comparten un único tipo, que puede ser básico o compuesto. Esto permite anidar tuplas y tablas dentro de otras tuplas.
+- **Tuplas de un elemento.** Necesitan una coma final: `(5,)` es una tupla, mientras que `(5)` es el número 5 entre paréntesis.
 - **Tuplas vacías.** Una tupla vacía se escribe `()`. Una tupla declarada sin valor inicial recibe `()` por defecto.
 - **Acceso a elementos.** Los elementos se leen mediante indexación en base `0` (`t[i]`), descrita en la [Sección 4.5](#45-indexación).
 
@@ -1739,11 +1878,12 @@ variable_name : type tuple = (value1, value2, value3, ...);
 Una `table` es una colección ordenada y **mutable** de tamaño fijo: el equivalente en Q-Lang de un array de longitud fija.
 
 ```text
+variable_name : type table[size];
 variable_name : type table = [value1, value2, value3, ...];
 ```
 
 - **Tamaño fijo, contenido mutable.** La longitud de una tabla queda fijada al crearla, mientras que sus elementos pueden leerse y reasignarse en tiempo de ejecución.
-- **Dimensiones.** En una **declaración** sin valores iniciales es obligatorio especificar las dimensiones. En una **definición** con valores explícitos, el compilador las **infiere** automáticamente.
+- **Dimensiones.** Se escriben entre corchetes detrás de `table`. En una **declaración** sin valores iniciales son obligatorias. En una **definición** con valores explícitos, el compilador las **infiere** automáticamente.
 - **Acceso a elementos.** Los elementos se leen y modifican mediante indexación en base `0` (`v[i]` y `v[i] = valor`), descrita en la [Sección 4.5](#45-indexación).
 
 **Tupla frente a tabla de un vistazo**
@@ -1755,6 +1895,18 @@ variable_name : type table = [value1, value2, value3, ...];
 | Longitud fijada al crearse | Sí | Sí |
 | Indexación `c[i]` | Solo lectura (R-value) | Lectura y escritura (R-value y L-value) |
 | Valor por defecto sin inicializar | `()` | Las dimensiones son obligatorias |
+
+**Tipos anidados**
+
+Los tipos se leen **de izquierda a derecha**: cada palabra envuelve todo lo escrito antes.
+
+```text
+grades : integer table[10];                 >> una tabla de 10 enteros
+rows : integer table[3] tuple;              >> una tupla de tablas de 3 enteros
+matrix : integer table[3] table[2];         >> una tabla de 2 tablas de 3 enteros
+```
+
+La indexación empieza por el contenedor exterior, que es el **último** que se escribe. En `matrix[i][j]`, `i` va de `0` a `1` y `j` de `0` a `2`.
 
 ### 4.5. Indexación
 
@@ -1892,7 +2044,7 @@ variable_name : [scope] [constant] type;
 variable_name : [scope] [constant] type = value;
 ```
 
-> En las plantillas de sintaxis, los corchetes marcan partes **opcionales** y no deben escribirse, salvo los delimitadores `[ ]` de los literales de tabla y de la indexación. Tanto `[scope]` (`global` o `inherited`, véase la [Sección 9](#9-visibilidad-y-ámbito)) como `[constant]` son opcionales, pero cuando aparecen **deben** respetar ese orden exacto antes de `type`. Los punteros añaden un segundo `constant` opcional, justo antes de `pointer` (véase la [Sección 10](#10-punteros)).
+> En las plantillas de sintaxis, los corchetes marcan partes **opcionales** y no deben escribirse, salvo los delimitadores `[ ]` de los literales de tabla, las dimensiones de una tabla, la indexación, `range` y `allocate`. Tanto `[scope]` (`global` o `inherited`, véase la [Sección 9](#9-visibilidad-y-ámbito)) como `[constant]` son opcionales, pero cuando aparecen **deben** respetar ese orden exacto antes de `type`. Los punteros añaden un segundo `constant` opcional, justo antes de `pointer` (véase la [Sección 10](#10-punteros)).
 
 ### 5.1. Declaración
 
@@ -2097,7 +2249,7 @@ Q-Lang tiene **14 niveles**, ordenados de mayor precedencia (se evalúa primero)
 
 **Operadores lógicos (niveles 9–12).** A diferencia del `!` de C, la palabra clave `not` queda por debajo de las comparaciones, de modo que `not a == b` es `not (a == b)`; si `not` se uniera con más fuerza, significaría `(not a) == b`, un error de tipos siempre que `a` fuera un entero. Al ser prefijo, se agrupa de derecha a izquierda (`not not flag` es `not (not flag)`). Entre los binarios, `and` se une con más fuerza que `xor`, y este que `or`, siguiendo el álgebra de Boole: `A or B and C` es `A or (B and C)`. Se agrupan de izquierda a derecha, lo que permite la evaluación en cortocircuito en código como `ptr != null and ~ptr > 0`.
 
-**Ternario (nivel 13).** Su condición y sus ramas suelen contener aritmética o comparaciones, por eso queda casi al final y ninguna necesita paréntesis. Se agrupa de derecha a izquierda, lo que permite encadenar condiciones al estilo de `else if`: `score >= 9 ? 'A' : score >= 7 ? 'B' : 'C'` es `score >= 9 ? 'A' : (score >= 7 ? 'B' : 'C')`.
+**Ternario (nivel 13).** Su condición y sus ramas suelen contener aritmética o comparaciones, por eso queda casi al final y ninguna necesita paréntesis. Se agrupa de derecha a izquierda, lo que permite encadenar condiciones al estilo de `elseif`: `score >= 9 ? 'A' : score >= 7 ? 'B' : 'C'` es `score >= 9 ? 'A' : (score >= 7 ? 'B' : 'C')`.
 
 **Asignación (nivel 14).** Tiene la precedencia más baja porque almacena el resultado de toda una expresión: en `total += a * b + 1;` la parte derecha completa se reduce primero a un único valor. Se agrupa de derecha a izquierda, lo que permite encadenar asignaciones: `a = b = c = 0` es `a = (b = (c = 0))`. Agrupar por la izquierda intentaría asignar a `(a = b)`, que no es una posición donde se pueda asignar.
 
@@ -2131,14 +2283,16 @@ end if;
 >> Condicional encadenado
 if E1 then
     >> sentencias
-else if E2 then
+elseif E2 then
     >> sentencias
-else if E3 then
+elseif E3 then
     >> sentencias
 else
     >> sentencias del else
 end if;
 ```
+
+`elseif` es una **sola palabra** y pertenece al mismo condicional, así que toda la cadena se cierra con un único `end if;`. Escrito por separado, `else if` abre un condicional **nuevo** dentro del bloque `else`, que necesita su propio `end if;`.
 
 ### 7.2. Bucle while
 
@@ -2379,12 +2533,15 @@ call subprogram_name with args(arg1, arg2, ...);   >> con argumentos
 call subprogram_name;                              >> sin argumentos
 ```
 
-> **Regla de retorno obligatorio.** Q-Lang **prohíbe invocar una función sin asignar su valor de retorno** a una variable. Esto evita descartar resultados por error: o se usa el valor devuelto, o el subprograma debería ser un `procedure`.
+La llamada a una función es una expresión, así que puede aparecer donde se espere un valor: una asignación, un `return`, una condición o un argumento de otra llamada. La llamada a un procedimiento no produce ningún valor y siempre es una sentencia por sí sola.
+
+> **Regla de uso obligatorio.** Q-Lang **prohíbe descartar el valor de retorno de una función**: invocarla como sentencia suelta es un error semántico. O se usa el valor devuelto, o el subprograma debería ser un `procedure`.
 
 ```text
->> Llamada a una función: asignar el resultado es obligatorio
+>> Llamada a una función: el resultado debe usarse
 id : integer = 789333;
 is_true : boolean = call verifying_process with args(id);
+total : integer = 1 + call sum_up_to with args(10);
 
 >> Llamada a un procedimiento
 x : integer = 4;
@@ -2428,6 +2585,8 @@ define procedure scale():
     limit *= 3;             >> modifica la 'limit' propia del procedimiento (ahora 6)
 end procedure;
 ```
+
+**Qué puede aparecer fuera de un subprograma.** Solo variables globales (declaradas una a una o con [`declare global`](#93-declaraciones-agrupadas)), [declaraciones de etiquetas](#75-etiquetas-y-saltos), funciones y procedimientos. Cualquier otra sentencia debe estar dentro de un subprograma, y una variable declarada fuera sin `global` es un error semántico.
 
 ### 9.1. Ámbito global
 
@@ -2529,7 +2688,7 @@ end procedure;
 
 ### 9.3. Declaraciones agrupadas
 
-Escribir una y otra vez el ámbito, el modificador `constant` y el tipo resulta verboso cuando varias variables los comparten. El bloque `declare` indica esas partes comunes **una sola vez**, en su cabecera, y cada entrada solo aporta lo que la cabecera deja sin decir. `declare inherited` solo es válido dentro de un subprograma, igual que una declaración `inherited` individual.
+Escribir una y otra vez el ámbito, el modificador `constant` y el tipo resulta verboso cuando varias variables los comparten. El bloque `declare` indica esas partes comunes **una sola vez**, en su cabecera, y cada entrada solo aporta lo que la cabecera deja sin decir. `declare inherited` solo es válido dentro de un subprograma, igual que una declaración `inherited` individual. Fuera de un subprograma, la cabecera debe incluir `global`.
 
 ```text
 declare [scope] [constant] [type]
@@ -2721,11 +2880,12 @@ Las variables locales viven en la pila de llamadas y desaparecen cuando termina 
 **Reglas**
 
 1. **Resultado tipado, sin conversiones.** `allocate T` y `allocate T[count]` producen directamente un `T pointer`, así que no hace falta ninguna conversión con `as`.
-2. **Contador entero.** En `allocate T[count]`, `count` debe ser un valor entero (`integer`, `long` o un literal entero).
-3. **Operando modificable.** `deallocate ptr;` escribe `null` de vuelta en `ptr`, por lo que su operando debe ser una variable modificable de tipo `T pointer` o `T constant pointer`, como una variable puntero o un elemento mutable de una tabla (`ptrs[i]`). Se rechazan las expresiones que no son variables (`null`, `ptr + 1`, `@x`) y los punteros con dirección constante (`constant T pointer`).
-4. **Anulación automática.** Tras liberar el bloque, `ptr` pasa a ser `null`, así que nunca queda como puntero colgante.
-5. **Contenido sin inicializar.** La memoria recién reservada **no** se pone a cero: hay que escribir en ella antes de leerla.
-6. **Ciclo de vida manual.** No hay recolector de basura. Un bloque sigue vivo hasta que se libera con `deallocate`, y perder todos los punteros a un bloque vivo provoca una **fuga de memoria**.
+2. **Tipos permitidos.** `T` puede ser cualquier tipo excepto una `tuple` o una `table`. Para reservar varios elementos se usa el contador: `allocate integer[10]`.
+3. **Contador entero.** En `allocate T[count]`, `count` debe ser un valor entero (`integer`, `long` o un literal entero).
+4. **Operando modificable.** `deallocate ptr;` escribe `null` de vuelta en `ptr`, por lo que su operando debe ser una variable modificable de tipo `T pointer` o `T constant pointer`, como una variable puntero o un elemento mutable de una tabla (`ptrs[i]`). Se rechazan las expresiones que no son variables (`null`, `ptr + 1`, `@x`) y los punteros con dirección constante (`constant T pointer`).
+5. **Anulación automática.** Tras liberar el bloque, `ptr` pasa a ser `null`, así que nunca queda como puntero colgante.
+6. **Contenido sin inicializar.** La memoria recién reservada **no** se pone a cero: hay que escribir en ella antes de leerla.
+7. **Ciclo de vida manual.** No hay recolector de basura. Un bloque sigue vivo hasta que se libera con `deallocate`, y perder todos los punteros a un bloque vivo provoca una **fuga de memoria**.
 
 **Condiciones de error**
 
@@ -2778,13 +2938,14 @@ no_heap : integer pointer = @x;
 
 ## 11. Hoja de ruta
 
-Las siguientes partes del lenguaje forman parte de su diseño y se documentarán en futuras revisiones.
+Las siguientes partes del lenguaje y de su compilador están previstas y se documentarán en futuras revisiones.
 
 | Característica | Descripción | Estado |
 | :--- | :--- | :---: |
 | **Operaciones sobre cadenas** | Indexación, concatenación, longitud y rutinas nativas para `string`. | 🚧 Planificado |
 | **Biblioteca estándar de ejecución** | Entrada por teclado, salida por pantalla y E/S de ficheros invocadas mediante `call`. | 🚧 Planificado |
-| **Documentación del compilador** | Objetivos de la práctica, descripción fase a fase, instrucciones de compilación y ejecución. | 🚧 En curso |
+| **Recuperación de errores sintácticos** | Continuar tras un error sintáctico para notificar varios en una sola ejecución. | 🚧 Planificado |
+| **Documentación del compilador** | Objetivos de la práctica y descripción fase a fase. | 🚧 En curso |
 
 ---
 
@@ -2807,11 +2968,12 @@ Las siguientes partes del lenguaje forman parte de su diseño y se documentarán
 | Literales reales | `3.14` · `1.5E10` · `2.0e-3` |
 | Literales de carácter y cadena | `'A'` · `'\n'` · `"texto"` · `"una \"cita\" breve"` |
 | Conversión de tipo | `x as float` · `precio as integer` |
-| Tupla e indexación | `t : integer tuple = (1, 2, 3);` · `x = t[0];` (solo lectura) |
-| Tabla e indexación | `v : integer table = [1, 2, 3];` · `v[0] = 10;` (lectura y escritura) |
+| Tupla e indexación | `t : integer tuple = (1, 2, 3);` · `(5,)` · `x = t[0];` (solo lectura) |
+| Tipos anidados | `integer table[3] tuple` (una tupla de tablas de 3 enteros) |
+| Tabla e indexación | `v : integer table[3];` · `v : integer table = [1, 2, 3];` · `v[0] = 10;` (lectura y escritura) |
 | Asignación | `x = x + 1;` · `x += 1;` · `x *= 2;` · `a = b = 0;` |
 | Ternario | `(E) ? a : b` |
-| Condicional | `if E1 then … else if E2 then … else … end if;` |
+| Condicional | `if E1 then … elseif E2 then … else … end if;` |
 | Bucle while | `while E loop … end loop;` |
 | Bucle for | `for i in integer range[0 .. 10) loop … end loop;` · `range[1 .. 10]` |
 | Salida anticipada | `break;` · `return v;` · `return early;` |
@@ -2819,7 +2981,7 @@ Las siguientes partes del lenguaje forman parte de su diseño y se documentarán
 | Bloque vacío | `pass;` |
 | Función | `define function f(p : type) : type … return v; end function;` |
 | Procedimiento | `define procedure p(x : type): … end procedure;` |
-| Llamada a función | `r : type = call f with args(a);` · `r : type = call f;` |
+| Llamada a función | `r : type = call f with args(a);` · `return 1 + call f;` |
 | Llamada a procedimiento | `call p with args(a);` · `call p;` |
 | Punto de entrada | `define function main() : integer … return 0; end function;` |
 
