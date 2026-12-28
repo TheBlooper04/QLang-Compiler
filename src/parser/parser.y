@@ -11,6 +11,8 @@
 
 %code provides {
     extern Program *root;
+    extern int syntax_errors;
+    const char *token_name(int token);
 }
 
 %define parse.error verbose
@@ -178,8 +180,8 @@
 
 %%
 
-program
-    : top_level_list
+program :
+      top_level_list
         {
             root = new Program();
             root->line = @$.first_line;
@@ -187,8 +189,8 @@ program
         }
     ;
 
-top_level_list
-    : top_level_list top_level_item
+top_level_list :
+      top_level_list top_level_item
         {
             for(Statement *stmt : *$2) {
                 $1->push_back(stmt);
@@ -198,8 +200,8 @@ top_level_list
     | %empty  { $$ = new std::vector<Statement*>(); }
     ;
 
-top_level_item
-    : var_statement        { $$ = $1; }
+top_level_item :
+      var_statement        { $$ = $1; }
     | grouped_declaration  { $$ = $1; }
     | label
         {
@@ -211,14 +213,19 @@ top_level_item
             $$ = new std::vector<Statement*>();
             $$->push_back($1);
         }
+    | error SEMICOLON
+    {
+        $$ = new std::vector<Statement*>();
+        yyerrok;
+    }
     ;
 
-var_statement
-    : var_form SEMICOLON  { $$ = $1; }
+var_statement :
+      var_form SEMICOLON  { $$ = $1; }
     ;
 
-var_form
-    : var_declaration
+var_form :
+      var_declaration
         {
             $$ = new std::vector<Statement*>();
             $$->push_back($1);
@@ -231,8 +238,8 @@ var_form
     | multi_var_declaration  { $$ = $1; }
     ;
 
-var_declaration
-    : ID COLON scope_qualifier type_qualifier var_type
+var_declaration :
+      ID COLON scope_qualifier type_qualifier var_type
         {
             VarDeclaration *vardeclr = new VarDeclaration();
             vardeclr->line = @$.first_line;
@@ -244,8 +251,8 @@ var_declaration
         }
     ;
 
-var_definition
-    : var_declaration ASSIGN_OP expr
+var_definition :
+      var_declaration ASSIGN_OP expr
         {
             VarDeclaration *vardeclr = $1;
             vardeclr->init_value = $3;
@@ -253,8 +260,8 @@ var_definition
         }
     ;
 
-multi_var_declaration
-    : ID COMMA id_list COLON scope_qualifier type_qualifier var_type
+multi_var_declaration :
+      ID COMMA id_list COLON scope_qualifier type_qualifier var_type
         {
             $$ = new std::vector<Statement*>();
             VarDeclaration *vardeclr = new VarDeclaration();
@@ -276,8 +283,8 @@ multi_var_declaration
         }
     ;
 
-id_list
-    : id_list COMMA ID
+id_list :
+      id_list COMMA ID
         {
             $1->push_back(*$3);
             $$ = $1;
@@ -289,19 +296,19 @@ id_list
         }
     ;
 
-scope_qualifier
-    : KW_GLOBAL     { $$ = ScopeType::GLOBAL; }
+scope_qualifier :
+      KW_GLOBAL     { $$ = ScopeType::GLOBAL; }
     | KW_INHERITED  { $$ = ScopeType::INHERITED; }
     | %empty        { $$ = ScopeType::PRIVATE; }
     ;
 
-type_qualifier
-    : KW_CONST  { $$ = true; }
+type_qualifier :
+      KW_CONST  { $$ = true; }
     | %empty    { $$ = false; }
     ;
 
-var_type
-    : basic_data_type  { $$ = $1; }
+var_type :
+      basic_data_type  { $$ = $1; }
     | var_type KW_TUPLE
         {
             TupleType *tt = new TupleType();
@@ -327,8 +334,8 @@ var_type
         }
     ;
 
-basic_data_type
-    : KW_INT
+basic_data_type :
+      KW_INT
         {
             BasicType *bt = new BasicType();
             bt->line = @$.first_line;
@@ -379,13 +386,13 @@ basic_data_type
         }
     ;
 
-table_dimension
-    : LBRACKET expr RBRACKET  { $$ = $2; }
+table_dimension :
+      LBRACKET expr RBRACKET  { $$ = $2; }
     | %empty %prec PREFIX     { $$ = nullptr; }
     ;
 
-plain_type
-    : basic_data_type  { $$ = $1; }
+plain_type :
+      basic_data_type  { $$ = $1; }
     | var_type type_qualifier KW_POINTER
         {
             PointerType *ptr = new PointerType();
@@ -396,17 +403,17 @@ plain_type
         }
     ;
 
-grouped_declaration
-    : KW_DECLARE qualifiers SEMICOLON  { $$ = $2; }
+grouped_declaration :
+      KW_DECLARE qualifiers SEMICOLON  { $$ = $2; }
     ;
 
-qualifiers
-    : only_scope           { $$ = $1; }
+qualifiers :
+      only_scope           { $$ = $1; }
     | multiple_qualifiers  { $$ = $1; }
     ;
 
-only_scope
-    : scope_type LPAREN scope_var_list RPAREN
+only_scope :
+      scope_type LPAREN scope_var_list RPAREN
         {
             $$ = new std::vector<Statement*>();
             for(VarDeclaration *vardeclr : *$3) {
@@ -416,13 +423,13 @@ only_scope
         }
     ;
 
-scope_type
-    : KW_GLOBAL     { $$ = ScopeType::GLOBAL; }
+scope_type :
+      KW_GLOBAL     { $$ = ScopeType::GLOBAL; }
     | KW_INHERITED  { $$ = ScopeType::INHERITED; }
     ;
 
-scope_var_list
-    : scope_var_list scope_var_item
+scope_var_list :
+      scope_var_list scope_var_item
         {
             $1->push_back($2);
             $$ = $1;
@@ -434,8 +441,8 @@ scope_var_list
         }
     ;
 
-scope_var_item
-    : ID COLON var_type ASSIGN_OP expr SEMICOLON
+scope_var_item :
+      ID COLON var_type ASSIGN_OP expr SEMICOLON
         {
             VarDeclaration *vardeclr = new VarDeclaration();
             vardeclr->line = @$.first_line;
@@ -446,8 +453,8 @@ scope_var_item
         }
     ;
 
-multiple_qualifiers
-    : scope_qualifier type_qualifier var_type LPAREN multipleq_var_list RPAREN
+multiple_qualifiers :
+      scope_qualifier type_qualifier var_type LPAREN multipleq_var_list RPAREN
         {
             $$ = new std::vector<Statement*>();
             for(VarDeclaration *vardeclr : *$5) {
@@ -459,8 +466,8 @@ multiple_qualifiers
         }
     ;
 
-multipleq_var_list
-    : multipleq_var_list multipleq_var_item
+multipleq_var_list :
+      multipleq_var_list multipleq_var_item
         {
             $1->push_back($2);
             $$ = $1;
@@ -472,8 +479,8 @@ multipleq_var_list
         }
     ;
 
-multipleq_var_item
-    : ID ASSIGN_OP expr SEMICOLON
+multipleq_var_item :
+      ID ASSIGN_OP expr SEMICOLON
         {
             VarDeclaration *vardeclr = new VarDeclaration();
             vardeclr->line = @$.first_line;
@@ -483,8 +490,8 @@ multipleq_var_item
         }
     ;
 
-label
-    : KW_DEFINE KW_LABEL id_list SEMICOLON
+label :
+      KW_DEFINE KW_LABEL id_list SEMICOLON
         {
             LabelDeclaration *l = new LabelDeclaration();
             l->line = @$.first_line;
@@ -493,8 +500,8 @@ label
         }
     ;
 
-put_label
-    : KW_DEFINE KW_LABEL ID COLON
+put_label :
+      KW_DEFINE KW_LABEL ID COLON
         {
             Label *lbl = new Label();
             lbl->line = @$.first_line;
@@ -512,13 +519,13 @@ put_label
         }
     ;
 
-subprogram
-    : function   { $$ = $1; }
+subprogram :
+      function   { $$ = $1; }
     | procedure  { $$ = $1; }
     ;
 
-function
-    : KW_DEFINE KW_FUNCTION ID LPAREN params RPAREN COLON var_type
+function :
+      KW_DEFINE KW_FUNCTION ID LPAREN params RPAREN COLON var_type
           body
       KW_END KW_FUNCTION SEMICOLON
         {
@@ -532,8 +539,8 @@ function
         }
     ;
 
-procedure
-    : KW_DEFINE KW_PROCEDURE ID LPAREN params RPAREN COLON
+procedure :
+      KW_DEFINE KW_PROCEDURE ID LPAREN params RPAREN COLON
           body
       KW_END KW_PROCEDURE SEMICOLON
         {
@@ -547,13 +554,13 @@ procedure
         }
     ;
 
-params
-    : param_list  { $$ = $1; }
+params :
+      param_list  { $$ = $1; }
     | %empty      { $$ = new std::vector<Parameter*>(); }
     ;
 
-param_list
-    : param_list COMMA param_item
+param_list :
+      param_list COMMA param_item
         {
             $1->push_back($3);
             $$ = $1;
@@ -565,8 +572,8 @@ param_list
         }
     ;
 
-param_item
-    : ID COLON type_qualifier var_type
+param_item :
+      ID COLON type_qualifier var_type
         {
             Parameter *param = new Parameter();
             param->line = @$.first_line;
@@ -577,13 +584,13 @@ param_item
         }
     ;
 
-body
-    : statements         { $$ = $1; }
+body :
+      statements         { $$ = $1; }
     | KW_PASS SEMICOLON  { $$ = new std::vector<Statement*>(); }
     ;
 
-statements
-    : statements stmt_item
+statements :
+      statements stmt_item
         {
             for(Statement *stmt : *$2) {
                 $1->push_back(stmt);
@@ -593,8 +600,8 @@ statements
     | stmt_item  { $$ = $1; }
     ;
 
-stmt_item
-    : simple_stmt SEMICOLON
+stmt_item :
+      simple_stmt SEMICOLON
         {
             $$ = new std::vector<Statement*>();
             $$->push_back($1);
@@ -616,10 +623,15 @@ stmt_item
             $$ = new std::vector<Statement*>();
             $$->push_back($1);
         }
+    | error SEMICOLON
+    {
+        $$ = new std::vector<Statement*>();
+        yyerrok;
+    }
     ;
 
-simple_stmt
-    : assignment
+simple_stmt :
+      assignment
         {
             StatementExpr *exprstmt = new StatementExpr();
             exprstmt->line = @$.first_line;
@@ -646,8 +658,8 @@ simple_stmt
     | jump        { $$ = $1; }
     ;
 
-deallocate
-    : KW_DEALLOCATE expr
+deallocate :
+      KW_DEALLOCATE expr
         {
             Deallocate *dealloc = new Deallocate();
             dealloc->line = @$.first_line;
@@ -656,8 +668,8 @@ deallocate
         }
     ;
 
-break
-    : KW_BREAK
+break :
+      KW_BREAK
         {
             Break *br = new Break();
             br->line = @$.first_line;
@@ -665,8 +677,8 @@ break
         }
     ;
 
-return
-    : KW_RETURN return_value
+return :
+      KW_RETURN return_value
         {
             Return *rtn = new Return();
             rtn->line = @$.first_line;
@@ -675,13 +687,13 @@ return
         }
     ;
 
-return_value
-    : KW_EARLY  { $$ = nullptr; }
+return_value :
+      KW_EARLY  { $$ = nullptr; }
     | expr      { $$ = $1; }
     ;
 
-jump
-    : KW_GOTO ID
+jump :
+      KW_GOTO ID
         {
             Goto *gt = new Goto();
             gt->line = @$.first_line;
@@ -690,8 +702,8 @@ jump
         }
     ;
 
-conditional
-    : KW_IF expr KW_THEN
+conditional :
+      KW_IF expr KW_THEN
           body
       chained_structures
       else_block
@@ -707,8 +719,8 @@ conditional
         }
     ;
 
-chained_structures
-    : chained_structures cond_struct
+chained_structures :
+      chained_structures cond_struct
         {
             $1->push_back(*$2);
             $$ = $1;
@@ -716,8 +728,8 @@ chained_structures
     | %empty  { $$ = new std::vector<ElseIf>(); }
     ;
 
-cond_struct
-    : KW_ELSEIF expr KW_THEN
+cond_struct :
+      KW_ELSEIF expr KW_THEN
           body
         {
             ElseIf *elseif_block = new ElseIf();
@@ -728,18 +740,18 @@ cond_struct
         }
     ;
 
-else_block
-    : KW_ELSE body  { $$ = $2; }
+else_block :
+      KW_ELSE body  { $$ = $2; }
     | %empty        { $$ = new std::vector<Statement*>(); }
     ;
 
-loop
-    : while_loop  { $$ = $1; }
+loop :
+      while_loop  { $$ = $1; }
     | for_loop    { $$ = $1; }
     ;
 
-while_loop
-    : KW_WHILE expr KW_LOOP
+while_loop :
+      KW_WHILE expr KW_LOOP
           body
       KW_END KW_LOOP SEMICOLON
         {
@@ -751,8 +763,8 @@ while_loop
         }
     ;
 
-for_loop
-    : KW_FOR ID KW_IN var_type KW_RANGE LBRACKET expr DOTDOT expr end_range KW_LOOP
+for_loop :
+      KW_FOR ID KW_IN var_type KW_RANGE LBRACKET expr DOTDOT expr end_range KW_LOOP
           body
       KW_END KW_LOOP SEMICOLON
         {
@@ -768,13 +780,13 @@ for_loop
         }
     ;
 
-end_range
-    : RBRACKET  { $$ = true; }
+end_range :
+      RBRACKET  { $$ = true; }
     | RPAREN    { $$ = false; }
     ;
 
-expr
-    : basic_expr    { $$ = $1; }
+expr :
+      basic_expr    { $$ = $1; }
     | bin_expr      { $$ = $1; }
     | pre_expr      { $$ = $1; }
     | post_expr     { $$ = $1; }
@@ -789,15 +801,15 @@ expr
     | logical_neg   { $$ = $1; }
     ;
 
-basic_expr
-    : literal            { $$ = $1; }
+basic_expr :
+      literal            { $$ = $1; }
     | constant_literals  { $$ = $1; }
     | var                { $$ = $1; }
     | parenthesis        { $$ = $1; }
     ;
 
-literal
-    : INT_LIT
+literal :
+      INT_LIT
         {
             Literal *lit = new Literal();
             lit->line = @$.first_line;
@@ -831,8 +843,8 @@ literal
         }
     ;
 
-constant_literals
-    : KW_TRUE
+constant_literals :
+      KW_TRUE
         {
             Literal *lit = new Literal();
             lit->line = @$.first_line;
@@ -858,8 +870,8 @@ constant_literals
         }
     ;
 
-var
-    : ID
+var :
+      ID
         {
             Variable *var = new Variable();
             var->line = @$.first_line;
@@ -868,12 +880,12 @@ var
         }
     ;
 
-parenthesis
-    : LPAREN expr RPAREN  { $$ = $2; }
+parenthesis :
+      LPAREN expr RPAREN  { $$ = $2; }
     ;
 
-bin_expr
-    : expr PLUS_OP expr
+bin_expr :
+      expr PLUS_OP expr
         {
             Binary *b = new Binary();
             b->line = @$.first_line;
@@ -1010,8 +1022,8 @@ bin_expr
         }
     ;
 
-pre_expr
-    : pre_op_types expr %prec PREFIX
+pre_expr :
+      pre_op_types expr %prec PREFIX
         {
             Unary *u = new Unary();
             u->line = @$.first_line;
@@ -1021,8 +1033,8 @@ pre_expr
         }
     ;
 
-logical_neg
-    : KW_NOT expr
+logical_neg :
+      KW_NOT expr
         {
             Unary *u = new Unary();
             u->line = @$.first_line;
@@ -1032,23 +1044,23 @@ logical_neg
         }
     ;
 
-pre_op_types
-    : sign         { $$ = $1; }
+pre_op_types :
+      sign         { $$ = $1; }
     | pointer_ops  { $$ = $1; }
     ;
 
-sign
-    : MINUS_OP  { $$ = UnaryOP::MINUS; }
+sign :
+      MINUS_OP  { $$ = UnaryOP::MINUS; }
     | PLUS_OP   { $$ = UnaryOP::PLUS; }
     ;
 
-pointer_ops
-    : DEREF_OP    { $$ = UnaryOP::DEREFERENCE; }
+pointer_ops :
+      DEREF_OP    { $$ = UnaryOP::DEREFERENCE; }
     | ADDRESS_OP  { $$ = UnaryOP::ADDRESSOF; }
     ;
 
-incr_decr
-    : operand expr %prec PREFIX
+incr_decr :
+      operand expr %prec PREFIX
         {
             IncrementDecrement *incdecr = new IncrementDecrement();
             incdecr->line = @$.first_line;
@@ -1068,13 +1080,13 @@ incr_decr
         }
     ;
 
-operand
-    : INC_OP   { $$ = true; }
+operand :
+      INC_OP   { $$ = true; }
     | DECR_OP  { $$ = false; }
     ;
 
-post_expr
-    : expr LBRACKET expr RBRACKET
+post_expr :
+      expr LBRACKET expr RBRACKET
         {
             Indexing *indx = new Indexing();
             indx->line = @$.first_line;
@@ -1084,8 +1096,8 @@ post_expr
         }
     ;
 
-conversion
-    : expr KW_AS plain_type
+conversion :
+      expr KW_AS plain_type
         {
             Conversion *c = new Conversion();
             c->line = @$.first_line;
@@ -1095,8 +1107,8 @@ conversion
         }
     ;
 
-ternary
-    : expr QMARK expr COLON expr
+ternary :
+      expr QMARK expr COLON expr
         {
             Ternary *t = new Ternary();
             t->line = @$.first_line;
@@ -1107,8 +1119,8 @@ ternary
         }
     ;
 
-assignment
-    : expr assign_op_type expr %prec ASSIGN_OP
+assignment :
+      expr assign_op_type expr %prec ASSIGN_OP
         {
             Assignment *a = new Assignment();
             a->line = @$.first_line;
@@ -1119,17 +1131,17 @@ assignment
         }
     ;
 
-assign_op_type
-    : basic     { $$ = $1; }
+assign_op_type :
+      basic     { $$ = $1; }
     | compound  { $$ = $1; }
     ;
 
-basic
-    : ASSIGN_OP  { $$ = AssignOP::ASSIGN; }
+basic :
+      ASSIGN_OP  { $$ = AssignOP::ASSIGN; }
     ;
 
-compound
-    : ADD_ASSIGN_OP      { $$ = AssignOP::ADD_ASSIGN; }
+compound :
+      ADD_ASSIGN_OP      { $$ = AssignOP::ADD_ASSIGN; }
     | SUB_ASSIGN_OP      { $$ = AssignOP::SUB_ASSIGN; }
     | MULT_ASSIGN_OP     { $$ = AssignOP::MULT_ASSIGN; }
     | DIV_ASSIGN_OP      { $$ = AssignOP::DIV_ASSIGN; }
@@ -1137,8 +1149,8 @@ compound
     | MOD_ASSIGN_OP      { $$ = AssignOP::MOD_ASSIGN; }
     ;
 
-call
-    : KW_CALL ID with_args
+call :
+      KW_CALL ID with_args
         {
             Call *c = new Call();
             c->line = @$.first_line;
@@ -1148,13 +1160,13 @@ call
         }
     ;
 
-with_args
-    : KW_WITH KW_ARGS LPAREN args RPAREN  { $$ = $4; }
+with_args :
+      KW_WITH KW_ARGS LPAREN args RPAREN  { $$ = $4; }
     | %empty                              { $$ = new std::vector<Expression*>(); }
     ;
 
-args
-    : args COMMA expr
+args :
+      args COMMA expr
         {
             $1->push_back($3);
             $$ = $1;
@@ -1166,8 +1178,8 @@ args
         }
     ;
 
-memory_alloc
-    : KW_ALLOCATE plain_type num_elements
+memory_alloc :
+      KW_ALLOCATE plain_type num_elements
         {
             Allocate *a = new Allocate();
             a->line = @$.first_line;
@@ -1177,13 +1189,13 @@ memory_alloc
         }
     ;
 
-num_elements
-    : LBRACKET expr RBRACKET  { $$ = $2; }
+num_elements :
+      LBRACKET expr RBRACKET  { $$ = $2; }
     | %empty %prec PREFIX     { $$ = nullptr; }
     ;
 
-tuple_lit
-    : LPAREN tuple_elements RPAREN
+tuple_lit :
+      LPAREN tuple_elements RPAREN
         {
             TupleLiteral *t = new TupleLiteral();
             t->line = @$.first_line;
@@ -1192,8 +1204,8 @@ tuple_lit
         }
     ;
 
-tuple_elements
-    : %empty  { $$ = new std::vector<Expression*>(); }
+tuple_elements :
+      %empty  { $$ = new std::vector<Expression*>(); }
     | expr COMMA
         {
             $$ = new std::vector<Expression*>();
@@ -1206,8 +1218,8 @@ tuple_elements
         }
     ;
 
-table_lit
-    : LBRACKET item_list RBRACKET
+table_lit :
+      LBRACKET item_list RBRACKET
         {
             TableLiteral *t = new TableLiteral();
             t->line = @$.first_line;
@@ -1216,8 +1228,8 @@ table_lit
         }
     ;
 
-item_list
-    : item_list COMMA expr
+item_list :
+      item_list COMMA expr
         {
             $1->push_back($3);
             $$ = $1;
@@ -1232,7 +1244,13 @@ item_list
 %%
 
 Program *root = nullptr;
+int syntax_errors = 0;
 
 void yyerror(const char *message) {
+    syntax_errors++;
     fprintf(stderr, "Line %d: %s\n", yylineno, message);
+}
+
+const char *token_name(int token) {
+    return yysymbol_name(YYTRANSLATE(token));
 }

@@ -3,8 +3,10 @@
     #include <stdio.h>
     #include "parser.hpp"
     #define YY_USER_ACTION yylloc.first_line = yylloc.last_line = yylineno;
+    #define YY_DECL int scan_token()
 
     int scanner_errors = 0;  
+    bool print_tokens = false;
 %}
 
 LETTER      [A-Za-z]
@@ -156,3 +158,11 @@ UNKNOWN_SYMBOL   .
 {INVALID_STR}       { scanner_errors++; fprintf(stderr, "Line %d: invalid string format provided '%s'\n", yylineno, yytext); }
 {UNKNOWN_SYMBOL}    { scanner_errors++; fprintf(stderr, "Line %d: unexpected character '%s'\n", yylineno, yytext); }
 %%
+
+int yylex() {
+    int token = scan_token();
+    if(print_tokens && token != YYEOF) {
+        printf("%-5d %-20s %s\n", yylineno, token_name(token), yytext);
+    }
+    return token;
+}
