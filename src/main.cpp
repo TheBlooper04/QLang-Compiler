@@ -9,11 +9,13 @@ constexpr int MISSING_FILE_PATH_ERROR = 3;
 constexpr int FILE_NOT_FOUND_ERROR = 4;
 constexpr int LEXICAL_ERROR = 5;
 constexpr int UNKNOWN_FLAG_ERROR = 6;
+constexpr int FILE_EXTENSION_ERROR = 7;
 
 constexpr int NUM_ARGS = 2;
 
 constexpr const char *PRINT_TOKENS_FLAG = "--tokens";
 constexpr const char *PRINT_AST_FLAG = "--ast";
+constexpr const char *FILE_EXTENSION = ".ql";
 
 extern FILE *yyin;
 extern int scanner_errors;
@@ -23,6 +25,13 @@ int main(int argc, char **argv) {
     if(argc < NUM_ARGS) {
         fprintf(stderr, "Usage: %s <file_name> [--tokens] [--ast]\n", argv[0]);
         return MISSING_FILE_PATH_ERROR;
+    }
+
+    const char *file_path = argv[1];
+    const char *extension = strrchr(file_path, '.');
+    if(extension == nullptr || strcmp(extension, FILE_EXTENSION) != 0) {
+        fprintf(stderr, "Invalid file extension: %s (expected %s)\n", file_path, FILE_EXTENSION);
+        return FILE_EXTENSION_ERROR;
     }
 
     bool print_ast = false;
@@ -40,7 +49,6 @@ int main(int argc, char **argv) {
         idx++;
     }
 
-    const char *file_path = argv[1];
     yyin = fopen(file_path, "r");
     if(yyin == nullptr) {
         perror(file_path);
