@@ -99,29 +99,48 @@ flowchart LR
 
 ### Building the compiler
 
-`qlangc` is written in C++ with **Flex** (scanner) and **Bison** 3.0 or later (parser). From the root of the repository:
+`qlangc` is written in C++17 with **Flex** (scanner) and **Bison** 3.0 or later (parser), and it is built with **GNU Make** 4.3 or later. From the root of the repository:
 
 ```bash
-mkdir -p build
-bison -d -o build/parser.cpp src/parser/parser.y
-flex -o build/lexer.cpp src/lexer/lexer.l
-g++ -Wall -Isrc -Ibuild build/parser.cpp build/lexer.cpp src/ast/ast.cpp src/main.cpp -o build/qlangc
+make          # builds build/qlangc
+make clean    # deletes the build/ directory
 ```
 
-Bison runs first because it generates `parser.hpp`, which both the scanner and `main.cpp` include. The `build/` directory only holds generated files, so it can be deleted at any time.
+Only the files affected by a change are compiled again. Bison always runs before the scanner and `main.cpp` are compiled, because it generates `parser.hpp`, which both include. The `build/` directory only holds generated files, so it can be deleted at any time.
 
 ### Usage
 
 ```bash
-build/qlangc program.ql          # checks the program
-build/qlangc program.ql --ast    # also prints its syntax tree
+build/qlangc program.ql             # checks the program
+build/qlangc program.ql --tokens    # also prints its tokens
+build/qlangc program.ql --ast       # also prints its syntax tree
 ```
 
-A correct program prints nothing unless `--ast` is given. The tree shows how each expression is grouped; here, the product is a child of the sum:
+The file must have the `.ql` extension and goes before the flags. Both flags can be used together and in any order. Without them, a correct program prints nothing.
+
+`--tokens` prints each token with its line, its name and its text, and `--ast` prints the syntax tree, which shows how each expression is grouped. For this program:
 
 ```text
 total : global integer = 1 + 2 * 3;
 ```
+
+`--tokens` prints:
+
+```text
+1     ID                   total
+1     COLON                :
+1     KW_GLOBAL            global
+1     KW_INT               integer
+1     ASSIGN_OP            =
+1     INT_LIT              1
+1     PLUS_OP              +
+1     INT_LIT              2
+1     MULT_OP              *
+1     INT_LIT              3
+1     SEMICOLON            ;
+```
+
+And `--ast` prints this tree, where the product is a child of the sum:
 
 ```text
 Program
@@ -134,16 +153,20 @@ Program
         Literal integer 3
 ```
 
-Error messages go to the standard error output with their line number, and the exit code tells what happened:
+Error messages go to the standard error output with their line number, followed by a count of the lexical and syntax errors found. After a syntax error, the parser skips to the next `;` and continues, so a single run can report several. One mistake may also cause further errors in the lines that follow, so it is best to fix the first one first. The syntax tree is only printed when there are no errors.
+
+The exit code tells what happened:
 
 | Exit code | Meaning |
 | :---: | :--- |
 | `0` | The program is lexically and syntactically correct. |
-| `1` | Syntax error. For now, the parser stops at the first one. |
+| `1` | Syntax errors. |
 | `2` | The parser ran out of memory. |
 | `3` | The file name is missing. |
 | `4` | The file cannot be opened. |
-| `5` | Lexical errors. This code takes priority over a syntax error in the same file. |
+| `5` | Lexical errors. This code takes priority over syntax errors in the same file. |
+| `6` | Unknown flag. |
+| `7` | The file does not have the `.ql` extension. |
 
 ### Project structure
 
@@ -153,7 +176,9 @@ Error messages go to the standard error output with their line number, and the e
 | `src/parser/parser.y` | Parser: grammar, precedence table and the actions that build the AST. |
 | `src/ast/` | AST nodes (`ast.hpp`) and how they are printed (`ast.cpp`). |
 | `src/main.cpp` | Entry point: command-line options and exit codes. |
+| `docs/grammar.md` | Complete grammar of the language. |
 | `tests/` | Q-Lang programs used to test the compiler. |
+| `Makefile` | Build rules. |
 | `build/` | Generated files and the `qlangc` executable. |
 
 ---
@@ -1457,7 +1482,6 @@ The following parts of the language and its compiler are planned and will be doc
 | :--- | :--- | :---: |
 | **String operations** | Indexing, concatenation, length and built-in routines for `string`. | 🚧 Planned |
 | **Standard runtime library** | Keyboard input, screen output and file I/O routines invoked via `call`. | 🚧 Planned |
-| **Syntax error recovery** | Continue after a syntax error to report several in a single run. | 🚧 Planned |
 | **Compiler documentation** | Project objectives and phase-by-phase description. | 🚧 In progress |
 
 ---
@@ -1590,29 +1614,48 @@ flowchart LR
 
 ### Construir el compilador
 
-`qlangc` está escrito en C++ con **Flex** (analizador léxico) y **Bison** 3.0 o posterior (analizador sintáctico). Desde la raíz del repositorio:
+`qlangc` está escrito en C++17 con **Flex** (analizador léxico) y **Bison** 3.0 o posterior (analizador sintáctico), y se construye con **GNU Make** 4.3 o posterior. Desde la raíz del repositorio:
 
 ```bash
-mkdir -p build
-bison -d -o build/parser.cpp src/parser/parser.y
-flex -o build/lexer.cpp src/lexer/lexer.l
-g++ -Wall -Isrc -Ibuild build/parser.cpp build/lexer.cpp src/ast/ast.cpp src/main.cpp -o build/qlangc
+make          # construye build/qlangc
+make clean    # borra el directorio build/
 ```
 
-Bison se ejecuta primero porque genera `parser.hpp`, que incluyen tanto el analizador léxico como `main.cpp`. El directorio `build/` solo contiene ficheros generados, así que puede borrarse en cualquier momento.
+Solo se vuelven a compilar los ficheros afectados por un cambio. Bison siempre se ejecuta antes de compilar el analizador léxico y `main.cpp`, porque genera `parser.hpp`, que ambos incluyen. El directorio `build/` solo contiene ficheros generados, así que puede borrarse en cualquier momento.
 
 ### Uso
 
 ```bash
-build/qlangc programa.ql          # comprueba el programa
-build/qlangc programa.ql --ast    # además, imprime su árbol sintáctico
+build/qlangc programa.ql             # comprueba el programa
+build/qlangc programa.ql --tokens    # además, imprime sus tokens
+build/qlangc programa.ql --ast       # además, imprime su árbol sintáctico
 ```
 
-Un programa correcto no imprime nada, salvo que se indique `--ast`. El árbol muestra cómo se agrupa cada expresión; aquí, el producto es hijo de la suma:
+El fichero debe tener la extensión `.ql` y va delante de las opciones. Las dos opciones pueden usarse a la vez y en cualquier orden. Sin ellas, un programa correcto no imprime nada.
+
+`--tokens` imprime cada token con su línea, su nombre y su texto, y `--ast` imprime el árbol sintáctico, que muestra cómo se agrupa cada expresión. Para este programa:
 
 ```text
 total : global integer = 1 + 2 * 3;
 ```
+
+`--tokens` imprime:
+
+```text
+1     ID                   total
+1     COLON                :
+1     KW_GLOBAL            global
+1     KW_INT               integer
+1     ASSIGN_OP            =
+1     INT_LIT              1
+1     PLUS_OP              +
+1     INT_LIT              2
+1     MULT_OP              *
+1     INT_LIT              3
+1     SEMICOLON            ;
+```
+
+Y `--ast` imprime este árbol, donde el producto es hijo de la suma:
 
 ```text
 Program
@@ -1625,16 +1668,20 @@ Program
         Literal integer 3
 ```
 
-Los mensajes de error se escriben en la salida de errores con su número de línea, y el código de salida indica qué ha ocurrido:
+Los mensajes de error se escriben en la salida de errores con su número de línea, seguidos del recuento de errores léxicos y sintácticos encontrados. Tras un error sintáctico, el analizador salta hasta el siguiente `;` y continúa, de modo que una sola ejecución puede notificar varios. Un único fallo también puede provocar otros errores en las líneas siguientes, así que conviene corregir primero el primero. El árbol sintáctico solo se imprime cuando no hay errores.
+
+El código de salida indica qué ha ocurrido:
 
 | Código de salida | Significado |
 | :---: | :--- |
 | `0` | El programa es correcto léxica y sintácticamente. |
-| `1` | Error sintáctico. Por ahora, el analizador se detiene en el primero. |
+| `1` | Errores sintácticos. |
 | `2` | El analizador sintáctico se ha quedado sin memoria. |
 | `3` | Falta el nombre del fichero. |
 | `4` | No se puede abrir el fichero. |
-| `5` | Errores léxicos. Este código tiene prioridad sobre un error sintáctico en el mismo fichero. |
+| `5` | Errores léxicos. Este código tiene prioridad sobre los errores sintácticos en el mismo fichero. |
+| `6` | Opción desconocida. |
+| `7` | El fichero no tiene la extensión `.ql`. |
 
 ### Estructura del proyecto
 
@@ -1644,7 +1691,9 @@ Los mensajes de error se escriben en la salida de errores con su número de lín
 | `src/parser/parser.y` | Analizador sintáctico: gramática, tabla de precedencia y acciones que construyen el AST. |
 | `src/ast/` | Nodos del AST (`ast.hpp`) y cómo se imprimen (`ast.cpp`). |
 | `src/main.cpp` | Punto de entrada: opciones de la línea de órdenes y códigos de salida. |
+| `docs/grammar.md` | Gramática completa del lenguaje. |
 | `tests/` | Programas en Q-Lang para probar el compilador. |
+| `Makefile` | Reglas de construcción. |
 | `build/` | Ficheros generados y el ejecutable `qlangc`. |
 
 ---
@@ -2944,7 +2993,6 @@ Las siguientes partes del lenguaje y de su compilador están previstas y se docu
 | :--- | :--- | :---: |
 | **Operaciones sobre cadenas** | Indexación, concatenación, longitud y rutinas nativas para `string`. | 🚧 Planificado |
 | **Biblioteca estándar de ejecución** | Entrada por teclado, salida por pantalla y E/S de ficheros invocadas mediante `call`. | 🚧 Planificado |
-| **Recuperación de errores sintácticos** | Continuar tras un error sintáctico para notificar varios en una sola ejecución. | 🚧 Planificado |
 | **Documentación del compilador** | Objetivos de la práctica y descripción fase a fase. | 🚧 En curso |
 
 ---
